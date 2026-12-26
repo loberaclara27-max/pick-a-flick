@@ -1,0 +1,568 @@
+// Pick a Flick — v1 family & friends
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/+esm";
+
+const SUPABASE_URL = "https://xdmyejgbbtdcwuxwbiua.supabase.co";
+const SUPABASE_KEY = "sb_publishable_XhpxKFX-i3DHXyNrD940MQ_Tsgc3cOy";
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+const IMG = "https://image.tmdb.org/t/p/";
+
+// ---------- Gestos ----------
+const PATHS = {
+  pop: '<path d="M5.5 9.5h13l-1.5 10.6a1 1 0 0 1-1 .9H8a1 1 0 0 1-1-.9z"/><path d="M10.2 9.5l.4 11.5M13.8 9.5l-.4 11.5"/><path d="M6.2 9.5a2.6 2.6 0 0 1 2.3-3.9A3.2 3.2 0 0 1 12 3.8a3.2 3.2 0 0 1 3.5 1.8 2.6 2.6 0 0 1 2.3 3.9"/>',
+  ref: '<path d="M19.5 11A7.5 7.5 0 0 0 6.2 6.8L4.5 8.6"/><path d="M4.5 4.5v4.1h4.1"/><path d="M4.5 13a7.5 7.5 0 0 0 13.3 4.2l1.7-1.8"/><path d="M19.5 19.5v-4.1h-4.1"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  skip: '<path d="M6.5 5.5l8.5 6.5-8.5 6.5z"/><path d="M18 5.5v13"/>',
+  thumb: '<path d="M16.5 4.5h2.8a1 1 0 0 1 1 1v6.8a1 1 0 0 1-1 1h-2.8"/><path d="M16.5 13.3l-3.4 6.2a1.8 1.8 0 0 1-3.3-1.3l.9-3.3H5.6a2 2 0 0 1-2-2.3l1.1-6.3a2.4 2.4 0 0 1 2.4-1.8h9.4z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v6h14v-6"/>',
+};
+const ico = (k, size = 22, color = "currentColor", fill = "none") =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[k]}</svg>`;
+
+const G = {
+  right: { label: "Me apetece", icon: "pop", c: "#3E9C5E", soft: "#E6F4EA", desc: "Tengo ganas de verla", arrow: "→" },
+  upright: { label: "Repetiría", icon: "ref", c: "#3E9C5E", soft: "#E6F4EA", desc: "La vi, me gustó y me apetece volver a verla", arrow: "↗" },
+  upleft: { label: "Otro día", icon: "clock", c: "#C9962E", soft: "#FBF1DC", desc: "La vi y me gustó, pero hoy no me apetece", arrow: "↖" },
+  left: { label: "Paso por ahora", icon: "skip", c: "#8C8799", soft: "#F1EFF4", desc: "No me apetece verla", arrow: "←" },
+  down: { label: "No me gustó", icon: "thumb", c: "#D45B50", soft: "#FBE7E5", desc: "La vi y la descarto", arrow: "↓" },
+};
+const BTN_ORDER = ["left", "upleft", "down", "upright", "right"];
+const YES = (g) => g === "right" || g === "upright";
+const U = { right: [1, 0], left: [-1, 0], down: [0, 1], upright: [0.7071, -0.7071], upleft: [-0.7071, -0.7071] };
+const THRESH = 90;
+function dirOf(dx, dy) {
+  const a = Math.atan2(-dy, dx) * 180 / Math.PI;
+  if (a > -60 && a <= 22.5) return "right";
+  if (a > 22.5 && a <= 90) return "upright";
+  if (a > 90 && a <= 157.5) return "upleft";
+  if (a > 157.5 || a <= -120) return "left";
+  return "down";
+}
+const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* iPhone no vibra */ } };
+
+// ---------- Utilidades ----------
+const $app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("qpv:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("qpv:" + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
+};
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+const PALETTE = [["#2A2440", "#fff"], ["#DCE6FF", "#2A3B7A"], ["#F3E2FF", "#5B2A7A"], ["#E6F4EA", "#2E6B44"], ["#FBF1DC", "#7A5A12"], ["#FBE7E5", "#8A2E26"]];
+const avatar = (name, i) => { const [bg, fg] = PALETTE[i % PALETTE.length]; return `<div class="avatar" style="background:${bg};color:${fg}">${esc((name || "?").trim().charAt(0).toUpperCase())}</div>`; };
+const code6 = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[b % 31]).join("");
+const shareUrl = (code) => location.origin + location.pathname + "#" + code;
+async function fn(body) {
+  const { data, error } = await sb.functions.invoke("pelis", { body });
+  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch { /* nada */ } throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+// ---------- Estado ----------
+const S = {
+  view: "home", session: null, me: null, people: [], votes: [], likes: new Set(), busy: false,
+  tut: { step: 0, wrong: null, fly: null }, providers: null, form: { name: "", session: "Peli de esta noche", prov: new Set(store.get("prov", [])), kids: false },
+  channel: null, poll: null,
+};
+const isHost = () => !!S.me?.is_host;
+const host = () => S.people.find((p) => p.is_host);
+const roundCards = (r = S.session?.round) => (S.session?.rounds?.[String(r)] ?? []);
+const myVotes = (r = S.session?.round) => S.votes.filter((v) => v.participant_id === S.me?.id && v.round === r);
+const votesOf = (pid, r) => S.votes.filter((v) => v.participant_id === pid && v.round === r);
+const closed = (r) => (S.session?.rounds?.closed ?? []).includes(r);
+
+// ---------- Datos de sesión ----------
+async function loadSession(code) {
+  const { data: s } = await sb.from("sessions").select("*").eq("code", code).maybeSingle();
+  if (!s) return false;
+  S.session = s;
+  await refresh();
+  const pid = store.get("pid:" + s.id, null);
+  S.me = S.people.find((p) => p.id === pid) ?? null;
+  subscribe();
+  return true;
+}
+async function refresh() {
+  if (!S.session) return;
+  const id = S.session.id;
+  const [s, p, v] = await Promise.all([
+    sb.from("sessions").select("*").eq("id", id).single(),
+    sb.from("participants").select("*").eq("session_id", id).order("joined_at"),
+    sb.from("votes").select("participant_id,round,movie_id,gesture").eq("session_id", id),
+  ]);
+  if (s.data) S.session = s.data;
+  if (p.data) S.people = p.data;
+  if (v.data) S.votes = v.data;
+}
+function subscribe() {
+  if (S.channel) sb.removeChannel(S.channel);
+  const id = S.session.id;
+  let t;
+  const later = () => { clearTimeout(t); t = setTimeout(async () => { if (dragging) return later(); await refresh(); route(); }, 150); };
+  S.channel = sb.channel("s-" + id)
+    .on("postgres_changes", { event: "*", schema: "public", table: "sessions", filter: `id=eq.${id}` }, later)
+    .on("postgres_changes", { event: "*", schema: "public", table: "participants", filter: `session_id=eq.${id}` }, later)
+    .on("postgres_changes", { event: "*", schema: "public", table: "votes", filter: `session_id=eq.${id}` }, later)
+    .subscribe();
+  clearInterval(S.poll);
+  S.poll = setInterval(async () => { if (document.visibilityState === "visible" && !dragging) { await refresh(); route(); } }, 10000);
+}
+
+// ---------- Decidir qué pantalla toca ----------
+function roundState(r) {
+  const cards = roundCards(r);
+  const done = S.people.filter((p) => votesOf(p.id, r).length >= cards.length);
+  const allDone = cards.length > 0 && (done.length === S.people.length || (closed(r) && done.length > 0));
+  if (!allDone) return { allDone: false, done };
+  const voters = done;
+  const scored = cards.map((c) => {
+    const vs = voters.map((p) => ({ p, g: votesOf(p.id, r).find((v) => v.movie_id === c.id)?.gesture }));
+    return { c, vs, yes: vs.filter((x) => YES(x.g)).length, rights: vs.filter((x) => x.g === "right").length };
+  }).sort((a, b) => b.yes - a.yes || b.rights - a.rights);
+  const top = scored[0];
+  const match = top && top.yes === voters.length;
+  return { allDone: true, done, voters, scored, top, match, showResult: match || r >= 2 };
+}
+function route() {
+  const s = S.session;
+  if (!s) return render();
+  if (!S.me) { S.view = "join"; return render(); }
+  const inTut = ["tutIntro", "tutorial", "tutEnd"].includes(S.view);
+  if (s.status === "lobby") { if (!inTut) S.view = "lobby"; }
+  else if (s.status === "done") S.view = "done";
+  else if (s.status === "round") {
+    if (!store.get("tutDone", false) && !["tutIntro", "tutorial", "tutEnd"].includes(S.view)) S.view = "tutIntro";
+    else if (["tutIntro", "tutorial", "tutEnd"].includes(S.view)) { /* sigue en el tutorial */ }
+    else if (myVotes().length < roundCards().length) S.view = "swipe";
+    else { const st = roundState(s.round); S.view = !st.allDone ? "waiting" : st.showResult ? "result" : "summary"; }
+  }
+  render();
+}
+
+// ---------- Acciones ----------
+async function createSession() {
+  const f = S.form;
+  if (!f.name.trim()) return toast("Pon tu nombre");
+  S.busy = true; render();
+  try {
+    const code = code6();
+    const { data: s, error } = await sb.from("sessions").insert({ code, name: f.session.trim() || "Peli de esta noche", providers: [...f.prov], kids: f.kids }).select().single();
+    if (error) throw error;
+    store.set("prov", [...f.prov]);
+    await join(s, f.name, true);
+    location.hash = code;
+  } catch (e) { toast("No se pudo crear: " + e.message); }
+  S.busy = false; route();
+}
+async function join(s, name, asHost = false) {
+  const hist = store.get("history", {});
+  const seen = Object.entries(hist).filter(([, g]) => g === "down").map(([id]) => Number(id)).slice(0, 300);
+  const { data: p, error } = await sb.from("participants").insert({ session_id: s.id, name: name.trim().slice(0, 40), is_host: asHost, seen }).select().single();
+  if (error) throw error;
+  store.set("pid:" + s.id, p.id); store.set("name", name.trim());
+  S.session = s; S.me = p;
+  await refresh(); subscribe();
+}
+function prefs() {
+  const byId = {}; Object.entries(S.session.rounds).forEach(([k, arr]) => { if (/^\d+$/.test(k)) arr.forEach((c) => (byId[c.id] = c)); });
+  const w = { right: 2, upright: 2, upleft: 1, left: -1, down: -2 };
+  const gs = {};
+  S.votes.forEach((v) => (byId[v.movie_id]?.genres ?? []).forEach((g) => (gs[g.id] = (gs[g.id] ?? 0) + (w[v.gesture] ?? 0))));
+  return sb.from("likes").select("tag_key").eq("session_id", S.session.id).then(({ data }) => {
+    const people = new Set(), kws = new Set();
+    (data ?? []).forEach(({ tag_key: k }) => {
+      if (k.startsWith("g:")) { const g = Number(k.split(":")[1]); gs[g] = (gs[g] ?? 0) + 2; }
+      else if (k.startsWith("p:")) people.add(Number(k.slice(2)));
+      else if (k.startsWith("t:")) Object.values(byId).forEach((c) => c.tags.filter((t) => t.key === k).forEach((t) => (t.kw ?? []).forEach((x) => kws.add(x))));
+    });
+    const sorted = Object.entries(gs).sort((a, b) => b[1] - a[1]);
+    return {
+      likeGenres: sorted.filter(([, v]) => v > 0).slice(0, 3).map(([g]) => Number(g)),
+      avoidGenres: sorted.filter(([, v]) => v <= -3).map(([g]) => Number(g)),
+      likePeople: [...people], likeKeywords: [...kws],
+      exclude: [...Object.keys(byId).map(Number), ...S.people.flatMap((p) => p.seen ?? [])],
+      learned: { like: sorted.filter(([, v]) => v > 0).slice(0, 3).map(([g]) => g), avoid: sorted.filter(([, v]) => v <= -3).map(([g]) => g), byId },
+    };
+  });
+}
+async function newRound() {
+  if (!isHost() || S.busy) return;
+  S.busy = true; render();
+  try {
+    const s = S.session, r = (s.round || 0) + 1;
+    const p = r === 1 ? { exclude: S.people.flatMap((x) => x.seen ?? []) } : await prefs();
+    const { movies } = await fn({ action: "round", round: r, providers: s.providers, kids: s.kids, ...p });
+    if (!movies?.length) throw new Error("No he encontrado pelis con estos filtros");
+    const rounds = { ...s.rounds, [r]: movies };
+    const { error } = await sb.from("sessions").update({ rounds, round: r, status: "round", winner: null }).eq("id", s.id);
+    if (error) throw error;
+    await refresh();
+  } catch (e) { toast(e.message); }
+  S.busy = false; route();
+}
+async function vote(g) {
+  const c = roundCards()[myVotes().length];
+  if (!c) return;
+  S.votes.push({ participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g });
+  const hist = store.get("history", {}); hist[c.id] = g; store.set("history", hist);
+  route();
+  const { error } = await sb.from("votes").upsert({ session_id: S.session.id, participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g });
+  if (error) toast("No se guardó el voto, reintenta");
+}
+async function toggleLike(key) {
+  const on = S.likes.has(key);
+  on ? S.likes.delete(key) : S.likes.add(key);
+  render();
+  if (on) await sb.from("likes").delete().match({ participant_id: S.me.id, tag_key: key });
+  else await sb.from("likes").insert({ session_id: S.session.id, participant_id: S.me.id, tag_key: key });
+}
+async function approve(card) {
+  await sb.from("sessions").update({ status: "done", winner: card }).eq("id", S.session.id);
+  await refresh(); route();
+}
+async function closeRound() {
+  const rounds = { ...S.session.rounds, closed: [...(S.session.rounds.closed ?? []), S.session.round] };
+  await sb.from("sessions").update({ rounds }).eq("id", S.session.id);
+  await refresh(); route();
+}
+
+// ---------- Pantallas ----------
+function render() {
+  const v = S.view;
+  const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, swipe, waiting, summary, result, done, notfound })[v]?.() ?? "";
+  $app.innerHTML = html;
+  bind[v]?.();
+}
+
+function home() {
+  return `<section class="screen">
+    <div class="grow"></div>
+    <div class="stack" style="gap:14px">
+      <div class="kicker">¿Qué peli vemos esta noche?</div>
+      <h1>Pick a Flick</h1>
+      <p class="muted">Cada uno desliza pelis desde su móvil y la app encuentra la que os apetece a todos.</p>
+    </div>
+    <div class="grow"></div>
+    <button class="btn full" id="go-create">Crear sesión</button>
+    <form class="row" id="go-join"><input type="text" id="joincode" placeholder="¿Tienes un código?" autocomplete="off" maxlength="6" style="text-transform:uppercase"><button class="btn ghost" style="flex:none">Entrar</button></form>
+  </section>`;
+}
+function create() {
+  const f = S.form;
+  const prov = S.providers ?? [];
+  return `<section class="screen">
+    <div class="row between"><button class="btn link" id="back" style="padding:0">← Volver</button></div>
+    <h2>Nueva sesión</h2>
+    <div class="stack"><label for="f-name">Tu nombre</label><input type="text" id="f-name" value="${esc(f.name || store.get("name", ""))}" maxlength="40" autocomplete="given-name"></div>
+    <div class="stack"><label for="f-session">Nombre de la sesión</label><input type="text" id="f-session" value="${esc(f.session)}" maxlength="60"></div>
+    <div class="stack"><label>¿Qué plataformas tenéis?</label>
+      <div class="chips">${prov.length ? prov.map((p) => `<button type="button" class="chip" data-prov="${p.id}" aria-pressed="${f.prov.has(p.id)}">${esc(p.name)}</button>`).join("") : `<span class="muted small">Cargando plataformas…</span>`}</div>
+      <p class="muted small">Solo saldrán pelis incluidas en estas plataformas en España.</p></div>
+    <div class="stack"><label>¿Quién va a verla?</label>
+      <div class="seg"><button type="button" class="chip" data-kids="0" aria-pressed="${!f.kids}">Todos +13</button><button type="button" class="chip" data-kids="1" aria-pressed="${f.kids}">Hay menores de 13</button></div></div>
+    <div class="grow"></div>
+    <button class="btn full" id="do-create" ${S.busy ? "disabled" : ""}>${S.busy ? "Creando…" : "Crear sesión"}</button>
+  </section>`;
+}
+function joinV() {
+  const s = S.session;
+  return `<section class="screen">
+    <div class="grow"></div>
+    <div class="kicker">Te han invitado</div>
+    <h1>${esc(s.name)}</h1>
+    <div class="panel stack">${S.people.map((p, i) => `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}</div><span class="muted small">${p.is_host ? "Anfitrión" : ""}</span></div>`).join("") || '<p class="muted">Aún no hay nadie</p>'}</div>
+    <form class="stack" id="join-form"><label for="j-name">¿Cómo te llamas?</label><input type="text" id="j-name" value="${esc(store.get("name", ""))}" maxlength="40" autocomplete="given-name" required>
+    <button class="btn full" ${S.busy ? "disabled" : ""}>Entrar en la sesión</button></form>
+    <div class="grow"></div>
+  </section>`;
+}
+function lobby() {
+  const s = S.session, url = shareUrl(s.code);
+  const h = host();
+  return `<section class="screen">
+    <div class="stack" style="gap:6px"><div class="kicker">Sala de espera · código ${esc(s.code)}</div><h2>${esc(s.name)}</h2></div>
+    <div class="panel stack"><label>Invita a quien va a verla</label>
+      <div class="linkbox"><code>${esc(url)}</code><button class="btn ghost" id="share" style="height:48px;flex:none">${ico("share", 18)} Compartir</button></div>
+      <p class="muted small">Entran con el enlace y su nombre. Sin registrarse.</p></div>
+    <div class="stack"><label>Ya estáis dentro (${S.people.length})</label>
+      ${S.people.map((p, i) => `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}${p.id === S.me.id ? " (tú)" : ""}</div><span class="muted small">${p.is_host ? "Anfitrión" : ""}</span></div>`).join("")}</div>
+    <div class="grow"></div>
+    ${isHost()
+      ? `<p class="muted small" style="text-align:center">La primera tanda es igual para todos: 5 pelis de géneros distintos.</p><button class="btn full" id="start" ${S.busy ? "disabled" : ""}>${S.busy ? "Buscando pelis…" : "Empezar la tanda 1"}</button>`
+      : `<div class="panel row"><div class="spinner" style="width:28px;height:28px;border-width:3px"></div><p class="small">Esperando a que ${esc(h?.name ?? "el anfitrión")} empiece. ${store.get("tutDone", false) ? "" : "Mientras, puedes practicar los gestos."}</p></div>
+         ${store.get("tutDone", false) ? "" : '<button class="btn ghost full" id="practice">Hacer el tutorial</button>'}`}
+  </section>`;
+}
+
+// ---------- Tutorial ----------
+const TUT = [
+  { dir: "down", prompt: "Esta ya la viste y no te gustó", sub: "Arrastra la carta hacia abajo", t: "Operación Croqueta", m: "Comedia · 98 min", bg: "linear-gradient(160deg,#F08A5D,#B83B5E)" },
+  { dir: "right", prompt: "Esta te apetece verla esta noche", sub: "Arrastra la carta hacia la derecha", t: "Niebla en Cuenca", m: "Thriller · 112 min", bg: "linear-gradient(160deg,#4E7D8C,#1F3A4D)" },
+  { dir: "left", prompt: "Esta hoy no te apetece nada", sub: "Arrastra la carta hacia la izquierda", t: "El último bocadillo", m: "Drama · 124 min", bg: "linear-gradient(160deg,#8C6FD8,#4A3B7A)" },
+  { dir: "upright", prompt: "La viste, te encantó y la repetirías hoy", sub: "Arrastra hacia la esquina de arriba a la derecha", t: "Marea alta", m: "Aventura · 131 min", bg: "linear-gradient(160deg,#3FA7D6,#1F4E79)" },
+  { dir: "upleft", prompt: "La viste y te gustó, pero hoy no toca", sub: "Arrastra hacia la esquina de arriba a la izquierda", t: "La tortilla imposible", m: "Romance · 105 min", bg: "linear-gradient(160deg,#E9B44C,#9B6A13)" },
+];
+const HINTPOS = { down: "left:0;right:0;bottom:0;justify-content:center", right: "top:0;bottom:0;right:0;align-items:center", left: "top:0;bottom:0;left:0;align-items:center", upright: "top:0;right:0", upleft: "top:0;left:0" };
+function tutIntro() {
+  return `<section class="screen intro">
+    <div class="kicker" style="color:#CFC8E6">Antes de empezar</div>
+    <div class="grow"></div>
+    <h1 style="text-align:center">Ahora toca un minitutorial</h1>
+    <p class="muted" style="text-align:center">Vas a practicar los 5 gestos con 5 pelis de prueba. Dura menos de un minuto y nada de lo que hagas se guarda.</p>
+    <div class="grow"></div>
+    <button class="btn full" id="tut-go" style="background:#fff;color:var(--ink)">Empezar el tutorial</button>
+    <button class="btn link full" id="tut-skip" style="color:#fff">Ya sé jugar, saltar</button>
+  </section>`;
+}
+function tutorial() {
+  const st = TUT[S.tut.step], m = G[st.dir];
+  return `<section class="screen">
+    <div class="row between"><div class="kicker">Práctica · ${S.tut.step + 1} de 5</div><button class="btn link small" id="tut-skip" style="height:36px">Saltar</button></div>
+    <div class="progress">${TUT.map((_, i) => `<i class="${i < S.tut.step ? "on" : i === S.tut.step ? "cur" : ""}"></i>`).join("")}</div>
+    <p class="small muted">Son pelis de prueba: no se guardan.</p>
+    <div class="stack" style="gap:4px"><h2 style="font-size:24px">${esc(st.prompt)}</h2>
+      <p class="small" style="font-weight:600;color:${S.tut.wrong ? "var(--red)" : m.c}">${S.tut.wrong ? `Eso era «${G[S.tut.wrong].label}». ` : ""}${esc(st.sub)}</p></div>
+    <div class="stage">
+      <div class="hint" style="${HINTPOS[st.dir]};color:${m.c}"><div><span class="c">${ico(m.icon, 24, m.c)}</span>${esc(m.label)}</div></div>
+      <div class="tcard" id="drag" style="background:${st.bg};${S.tut.wrong ? "animation:shake .4s 1" : `animation:n-${st.dir} 2.2s ease-in-out .6s infinite`}">
+        <span class="tag-proof">De prueba</span>
+        <div class="serif" style="font-size:24px">${esc(st.t)}</div><div class="small" style="opacity:.85">${esc(st.m)}</div>
+        <div class="overlay" id="ov"></div>
+      </div>
+    </div>
+    <p class="muted small" style="text-align:center">Al pasar el punto de no retorno, el móvil vibra (en Android) y ya puedes soltar.</p>
+  </section>`;
+}
+function tutEnd() {
+  return `<section class="screen">
+    <h1>¡Ya lo tienes!</h1>
+    <p class="muted">Los 5 gestos, por si se te olvidan. También tienes botones debajo de cada peli.</p>
+    <div class="legend">${["right", "upright", "upleft", "left", "down"].map((k) => `<div class="row"><span class="ic">${ico(G[k].icon, 22, G[k].c)}</span><div class="grow"><div style="font-weight:600">${G[k].label}</div><div class="muted small">${G[k].desc}</div></div><span style="font-size:20px;color:${G[k].c}" aria-hidden="true">${G[k].arrow}</span></div>`).join("")}</div>
+    <div class="grow"></div>
+    <button class="btn full" id="tut-done">${S.session?.status === "round" ? "A por la tanda" : "Volver a la sala"}</button>
+  </section>`;
+}
+
+// ---------- Swipe ----------
+function swipe() {
+  const cards = roundCards(), i = myVotes().length, c = cards[i];
+  if (!c) return "";
+  const r = S.session.round;
+  const tags = [
+    ...c.genres.map((g) => ({ key: "g:" + g.id, label: g.name })),
+    ...(c.director ? [{ key: "p:" + c.director.id, label: c.director.name, pre: "Dir." }] : []),
+    ...c.cast.map((a) => ({ key: "p:" + a.id, label: a.name })),
+    ...c.tags.map((t) => ({ key: t.key, label: t.label })),
+  ];
+  const rating = c.imdb ? `<b>★ ${esc(c.imdb)}</b> IMDb` : c.tmdbRating ? `<b>★ ${esc(c.tmdbRating)}</b> TMDB` : "";
+  const meta = [rating, c.year, c.runtime ? c.runtime + " min" : ""].filter(Boolean).join(" · ");
+  return `<section class="screen" style="gap:12px">
+    <div class="row between"><div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 ? " · afinada" : ""}</div>
+      <div class="progress">${cards.map((_, k) => `<i class="${k < i ? "on" : k === i ? "cur" : ""}"></i>`).join("")}</div></div>
+    <div class="deck"><article class="card" id="drag">
+      ${c.poster ? `<img class="glow" src="${IMG}w185${esc(c.poster)}" alt="">` : ""}
+      <div class="poster">${c.poster ? `<img src="${IMG}w500${esc(c.poster)}" alt="Póster de ${esc(c.title)}" draggable="false">` : ""}
+        ${c.oscars ? `<span class="badge" style="right:10px;bottom:10px">★ ${c.oscars} Óscar</span>` : ""}
+        ${c.where?.length ? `<span class="badge" style="left:10px;top:10px;font-size:11px">${esc(c.where[0])}</span>` : ""}</div>
+      <h2>${esc(c.title)}</h2>
+      <div class="meta">${meta}</div>
+      <p class="syn">${esc(c.overview)}</p>
+      <div class="tags">${tags.map((t) => `<button type="button" class="tag ${S.likes.has(t.key) ? "on" : ""}" data-like="${esc(t.key)}" aria-pressed="${S.likes.has(t.key)}">${S.likes.has(t.key) ? ico("heart", 13, "#fff", "#fff") : ""}${t.pre ? `<small>${t.pre}</small>` : ""}${esc(t.label)}</button>`).join("")}</div>
+      <div class="overlay" id="ov"></div>
+    </article></div>
+    <div class="gestures">${BTN_ORDER.map((k) => `<button class="g ${k === "right" ? "big" : ""}" data-vote="${k}"><span class="c" style="box-shadow:0 8px 20px ${G[k].c}33">${ico(G[k].icon, k === "right" ? 26 : 22, G[k].c)}</span>${G[k].label === "Paso por ahora" ? "Paso" : G[k].label}</button>`).join("")}</div>
+  </section>`;
+}
+function waiting() {
+  const r = S.session.round, n = roundCards().length;
+  return `<section class="screen center">
+    <div class="spinner"></div>
+    <h2>Has terminado la tanda ${r}</h2>
+    <p class="muted">Esperando a que terminen los demás…</p>
+    <div class="panel stack" style="width:100%;text-align:left">${S.people.map((p, i) => { const k = votesOf(p.id, r).length; return `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}</div><span class="small" style="font-weight:600;color:${k >= n ? "var(--green)" : "var(--muted)"}">${k >= n ? "Terminado" : `Votando · ${k} de ${n}`}</span></div>`; }).join("")}</div>
+    ${isHost() ? '<button class="btn link" id="close-round">Seguir sin esperar a los que faltan</button>' : ""}
+  </section>`;
+}
+function summary() {
+  const r = S.session.round, st = roundState(r);
+  const lines = [];
+  const gscore = {};
+  st.scored.forEach(({ c, yes, vs }) => c.genres.forEach((g) => { gscore[g.name] = gscore[g.name] ?? { yes: 0, n: 0 }; gscore[g.name].yes += yes; gscore[g.name].n += vs.length; }));
+  Object.entries(gscore).forEach(([g, x]) => { if (x.yes === 0) lines.push(["#8C8799", `Fuera ${g.toLowerCase()}: nadie ha dicho que sí`]); else if (x.yes >= Math.max(2, Math.ceil(x.n / 2))) lines.push(["#3E9C5E", `Gusta ${g.toLowerCase()} (${x.yes} síes)`]); });
+  lines.push(["#8A6FD8", "La siguiente tanda tira de ahí, de vuestros corazones y quita lo descartado"]);
+  return `<section class="screen">
+    <div class="kicker">Fin de la tanda ${r}</div>
+    <h2>Sin acuerdo todavía</h2>
+    <p class="muted">Nadie ha coincidido en las ${roundCards().length}. Afinamos la siguiente tanda.</p>
+    <div class="panel stack">${lines.slice(0, 6).map(([c, t]) => `<div class="row" style="align-items:flex-start"><span style="width:8px;height:8px;border-radius:4px;background:${c};margin-top:8px;flex:none"></span><span>${esc(t)}</span></div>`).join("")}</div>
+    <div class="grow"></div>
+    ${isHost() ? `<button class="btn full" id="next" ${S.busy ? "disabled" : ""}>${S.busy ? "Buscando pelis…" : "Siguiente tanda"}</button>` : `<p class="muted" style="text-align:center">Esperando a que ${esc(host()?.name ?? "el anfitrión")} lance la siguiente tanda…</p>`}
+  </section>`;
+}
+function resultCard(c) {
+  return `<div style="position:relative;display:flex;justify-content:center;height:300px">
+    ${c.poster ? `<img class="glow" src="${IMG}w185${esc(c.poster)}" alt="" style="top:0">` : ""}
+    <div class="poster" style="width:190px">${c.poster ? `<img src="${IMG}w500${esc(c.poster)}" alt="Póster de ${esc(c.title)}">` : ""}</div></div>`;
+}
+function result() {
+  const st = roundState(S.session.round), top = st.top, c = top.c;
+  const rights = top.vs.filter((x) => x.g === "right").length, ups = top.vs.filter((x) => x.g === "upright").length;
+  return `<section class="screen">
+    <div style="text-align:center" class="stack"><div class="kicker">${st.match ? `¡Match! ${top.yes} de ${st.voters.length}` : `Coincidencia parcial · ${top.yes} de ${st.voters.length}`}</div><h2>La que más os encaja</h2></div>
+    ${resultCard(c)}
+    <div style="text-align:center"><h2>${esc(c.title)}</h2><p class="muted small">${[c.imdb ? "★ " + c.imdb + " IMDb" : "", c.year, c.runtime ? c.runtime + " min" : "", c.director?.name].filter(Boolean).map(esc).join(" · ")}</p></div>
+    <div class="panel stack" style="gap:2px">${top.vs.map(({ p, g }) => { const m = G[g]; const i = S.people.indexOf(p); return `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}</div>${m ? `<span class="pill" style="background:${m.soft};color:${m.c}">${ico(m.icon, 14, m.c)}${m.label}</span>` : ""}</div>`; }).join("")}</div>
+    <p class="muted small" style="text-align:center">${rights} con ganas de verla y ${ups} que la repetiría${ups === 1 ? "" : "n"}.</p>
+    <div class="grow"></div>
+    ${isHost() ? `<div class="btns"><button class="btn ghost" id="retry" ${S.busy ? "disabled" : ""}>${S.busy ? "Buscando…" : "Otra tanda"}</button><button class="btn" id="approve">Aprobar peli</button></div>`
+      : `<p class="muted" style="text-align:center">${esc(host()?.name ?? "El anfitrión")} decide si la aprobáis o vamos a otra tanda.</p>`}
+  </section>`;
+}
+function done() {
+  const c = S.session.winner;
+  if (!c) return "";
+  const hist = store.get("history", {});
+  const mine = S.votes.filter((v) => v.participant_id === S.me.id);
+  const wanted = mine.filter((v) => v.gesture === "right").length, seen = mine.filter((v) => ["upright", "upleft", "down"].includes(v.gesture)).length;
+  return `<section class="screen">
+    <div style="text-align:center" class="stack"><div class="kicker">Esta noche vemos</div></div>
+    ${resultCard(c)}
+    <div style="text-align:center"><h1 style="font-size:34px">${esc(c.title)}</h1><p class="muted small" style="margin-top:6px">${[c.year, c.runtime ? c.runtime + " min" : "", c.director?.name, c.where?.length ? "en " + c.where.join(", ") : ""].filter(Boolean).map(esc).join(" · ")}</p></div>
+    <div class="panel stack">
+      <div class="serif" style="font-size:20px">Tus pelis quedan guardadas en este móvil</div>
+      <p class="muted small">${wanted} que te apetecen y ${seen} marcadas como vistas. En la próxima sesión no te saldrán las que descartaste.</p>
+    </div>
+    <div class="grow"></div>
+    <button class="btn ghost full" id="again">Nueva sesión</button>
+  </section>`;
+}
+function notfound() {
+  return `<section class="screen center"><h2>No encuentro esa sesión</h2><p class="muted">Revisa el enlace o crea una nueva.</p><button class="btn" id="home">Ir al inicio</button></section>`;
+}
+
+// ---------- Arrastrar ----------
+let dragging = false;
+function attachDrag(el, onRelease) {
+  const ov = el.querySelector("#ov");
+  let st = null;
+  const setOv = (dir, prog, locked) => {
+    if (!ov) return;
+    if (!dir) { ov.innerHTML = ""; return; }
+    const m = G[dir];
+    ov.innerHTML = `<div class="ov" style="opacity:${locked ? 1 : 0.25 + prog * 0.75}"><div class="c" style="${locked ? `background:${m.c};transform:scale(1.08)` : `background:rgba(255,255,255,.92);border:2px solid ${m.c};transform:scale(${0.6 + prog * 0.4})`}">${ico(m.icon, 40, locked ? "#fff" : m.c)}</div><div class="l" style="color:${m.c}">${m.label}</div></div>`;
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) { st = { x: e.clientX, y: e.clientY, id: e.pointerId, cap: false, onBtn: true }; return; }
+    st = { x: e.clientX, y: e.clientY, id: e.pointerId, cap: false };
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!st) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.cap) { if (Math.abs(dx) + Math.abs(dy) < 12) return; try { el.setPointerCapture(st.id); } catch { /* nada */ } st.cap = true; dragging = true; el.style.animation = "none"; el.style.transition = "none"; }
+    const proj = (d) => Math.max(0, dx * U[d][0] + dy * U[d][1]);
+    if (!st.rail || proj(st.rail) < 30) st.rail = Math.hypot(dx, dy) > 30 ? dirOf(dx, dy) : null;
+    let sx = 0, sy = 0, locked = null, pr = 0;
+    if (st.rail) { pr = proj(st.rail); sx = pr * U[st.rail][0]; sy = pr * U[st.rail][1]; if (pr >= THRESH) locked = st.rail; }
+    if (locked && locked !== st.locked) buzz(15);
+    st.locked = locked;
+    el.style.transform = `translate(${sx}px,${sy}px) rotate(${sx / 18}deg)`;
+    setOv(st.rail, Math.min(pr / THRESH, 1), !!locked);
+  });
+  const end = () => {
+    if (!st) return;
+    const { cap, locked } = st; st = null; dragging = false;
+    if (!cap) return;
+    if (locked) {
+      const [ux, uy] = U[locked];
+      el.style.transition = "transform .3s ease-in, opacity .3s"; el.style.transform = `translate(${ux * 600}px,${uy * 600}px) rotate(${ux * 20}deg)`; el.style.opacity = "0";
+      buzz([20, 40, 20]);
+      setTimeout(() => onRelease(locked), 220);
+    } else { el.style.transition = "transform .2s"; el.style.transform = ""; setOv(null); }
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+
+// ---------- Eventos por pantalla ----------
+const on = (id, ev, f) => { const el = document.getElementById(id); el && el.addEventListener(ev, f); };
+const bind = {
+  home() {
+    on("go-create", "click", async () => {
+      S.view = "create"; render();
+      if (!S.providers) {
+        try { S.providers = (await fn({ action: "providers" })).providers; }
+        catch { S.providers = [{ id: 8, name: "Netflix" }, { id: 119, name: "Prime Video" }, { id: 337, name: "Disney+" }, { id: 1899, name: "Max" }, { id: 149, name: "Movistar Plus+" }, { id: 63, name: "Filmin" }, { id: 1773, name: "SkyShowtime" }, { id: 350, name: "Apple TV+" }]; }
+        if (S.view === "create") render();
+      }
+    });
+    on("go-join", "submit", (e) => { e.preventDefault(); const c = document.getElementById("joincode").value.trim().toUpperCase(); if (c) location.hash = c; });
+  },
+  create() {
+    on("back", "click", () => { S.view = "home"; render(); });
+    on("f-name", "input", (e) => (S.form.name = e.target.value));
+    on("f-session", "input", (e) => (S.form.session = e.target.value));
+    if (!S.form.name) S.form.name = store.get("name", "");
+    document.querySelectorAll("[data-prov]").forEach((b) => b.addEventListener("click", () => { const id = Number(b.dataset.prov); S.form.prov.has(id) ? S.form.prov.delete(id) : S.form.prov.add(id); b.setAttribute("aria-pressed", S.form.prov.has(id)); }));
+    document.querySelectorAll("[data-kids]").forEach((b) => b.addEventListener("click", () => { S.form.kids = b.dataset.kids === "1"; document.querySelectorAll("[data-kids]").forEach((x) => x.setAttribute("aria-pressed", (x.dataset.kids === "1") === S.form.kids)); }));
+    on("do-create", "click", createSession);
+  },
+  join() {
+    on("join-form", "submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("j-name").value;
+      if (!name.trim()) return;
+      S.busy = true; render();
+      try { await join(S.session, name); } catch (err) { toast("No se pudo entrar: " + err.message); }
+      S.busy = false; route();
+    });
+  },
+  lobby() {
+    on("share", "click", async () => {
+      const url = shareUrl(S.session.code);
+      try { if (navigator.share) await navigator.share({ title: "Pick a Flick", text: `Elegimos peli: ${S.session.name}`, url }); else { await navigator.clipboard.writeText(url); toast("Enlace copiado"); } }
+      catch { try { await navigator.clipboard.writeText(url); toast("Enlace copiado"); } catch { /* nada */ } }
+    });
+    on("start", "click", newRound);
+    on("practice", "click", () => { S.tut = { step: 0, wrong: null }; S.view = "tutorial"; render(); });
+  },
+  tutIntro() {
+    on("tut-go", "click", () => { S.tut = { step: 0, wrong: null }; S.view = "tutorial"; render(); });
+    on("tut-skip", "click", () => { store.set("tutDone", true); S.view = "x"; route(); });
+  },
+  tutorial() {
+    on("tut-skip", "click", () => { store.set("tutDone", true); S.view = "x"; route(); });
+    const el = document.getElementById("drag");
+    attachDrag(el, (dir) => {
+      const st = TUT[S.tut.step];
+      if (dir === st.dir) { S.tut = { step: S.tut.step + 1, wrong: null }; if (S.tut.step >= TUT.length) { store.set("tutDone", true); S.view = "tutEnd"; } render(); }
+      else { buzz(60); S.tut.wrong = dir; render(); }
+    });
+  },
+  tutEnd() { on("tut-done", "click", () => { S.view = "x"; route(); }); },
+  swipe() {
+    attachDrag(document.getElementById("drag"), (g) => vote(g));
+    document.querySelectorAll("[data-vote]").forEach((b) => b.addEventListener("click", () => vote(b.dataset.vote)));
+    document.querySelectorAll("[data-like]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); toggleLike(b.dataset.like); }));
+  },
+  waiting() { on("close-round", "click", closeRound); },
+  summary() { on("next", "click", newRound); },
+  result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
+  done() { on("again", "click", () => { location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
+  notfound() { on("home", "click", () => { location.hash = ""; S.view = "home"; render(); }); },
+};
+
+// ---------- Arranque ----------
+async function boot() {
+  const code = location.hash.replace("#", "").trim().toUpperCase();
+  if (!code) { S.session = null; S.view = "home"; return render(); }
+  if (S.session?.code === code) return route();
+  const ok = await loadSession(code);
+  if (!ok) { S.view = "notfound"; return render(); }
+  if (S.me) { const { data } = await sb.from("likes").select("tag_key").eq("participant_id", S.me.id); S.likes = new Set((data ?? []).map((x) => x.tag_key)); }
+  route();
+}
+addEventListener("hashchange", boot);
+document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && S.session) { await refresh(); route(); } });
+boot();
