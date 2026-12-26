@@ -232,6 +232,11 @@ async function closeRound() {
 function render() {
   const v = S.view;
   const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, swipe, waiting, summary, result, done, notfound })[v]?.() ?? "";
+  // No repintar si no ha cambiado nada, ni mientras alguien escribe en esta misma pantalla
+  if (html === render.last && v === render.view) return;
+  const ae = document.activeElement;
+  if (v === render.view && ae && ae.tagName === "INPUT" && $app.contains(ae)) return;
+  render.last = html; render.view = v;
   $app.innerHTML = html;
   bind[v]?.();
 }

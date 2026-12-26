@@ -95,12 +95,15 @@ function baseDiscover(p: Prefs) {
   return q;
 }
 
-async function pickFrom(p: Prefs, extra: Record<string, string | number>, taken: Set<number>, tries = 3) {
+const sagaOf = (t: string) => (t ?? "").toLowerCase().split(/[:\-–(]/)[0].replace(/\s+\d+\s*$/, "").trim();
+const takenSagas = new Set<string>();
+async function pickFrom(p: Prefs, extra: Record<string, string | number>, taken: Set<number>, tries = 3, mainGenre?: number) {
   for (let t = 0; t < tries; t++) {
     const page = 1 + Math.floor(Math.random() * (t === 0 ? 3 : 6));
-    const d = await tmdb("/discover/movie", { ...baseDiscover(p), sort_by: "popularity.desc", page, ...extra });
-    const cand: any[] = shuffle((d.results ?? []).filter((m: any) => !taken.has(m.id) && m.poster_path));
-    if (cand.length) return cand[0].id as number;
+    const d = await tmdb("/discover/movie", { ...baseDiscover(p), "vote_average.gte": 6.4, sort_by: "popularity.desc", page, ...extra });
+    const cand: any[] = shuffle((d.results ?? []).filter((m: any) =>
+      !taken.has(m.id) && m.poster_path && !takenSagas.has(sagaOf(m.title)) && (!mainGenre || m.genre_ids?.[0] === mainGenre)));
+    if (cand.length) { takenSagas.add(sagaOf(cand[0].title)); return cand[0].id as number; }
     if ((d.total_pages ?? 0) < page) continue;
   }
   return null;
@@ -148,6 +151,7 @@ async function card(id: number, providers: number[]) {
 }
 
 async function round(p: Prefs) {
+  takenSagas.clear();
   const taken = new Set<number>(p.exclude ?? []);
   const ids: number[] = [];
   const add = (id: number | null) => { if (id && !taken.has(id)) { taken.add(id); ids.push(id); } };
@@ -155,7 +159,7 @@ async function round(p: Prefs) {
   if ((p.round ?? 1) <= 1) {
     // Tanda 1: 5 géneros distintos para tantear al grupo
     const pool = shuffle((p.kids ? KIDS_POOL : ROUND1_POOL).filter((g) => !(p.avoidGenres ?? []).includes(g)));
-    for (const g of pool) { if (ids.length >= 5) break; add(await pickFrom(p, { with_genres: g }, taken)); }
+    for (const g of pool) { if (ids.length >= 5) break; add(await pickFrom(p, { with_genres: g }, taken, 3, g)); }
   } else {
     const lg = p.likeGenres ?? [];
     const plan: Record<string, string | number>[] = [];
@@ -181,9 +185,12 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     if (body.action === "providers") {
       const d = await tmdb("/watch/providers/movie", { watch_region: "ES", language: "es-ES" });
+      const OK = /^(netflix|amazon prime video|disney plus|max|hbo max|movistar plus\+|movistar plus\+ ficción total|filmin|skyshowtime|apple tv\+?|atresplayer|flixolé|mubi|crunchyroll)$/i;
+      const NICE: Record<string, string> = { "disney plus": "Disney+", "apple tv": "Apple TV+", "amazon prime video": "Prime Video", "hbo max": "Max" };
       const list = (d.results ?? [])
+        .filter((p: any) => OK.test((p.provider_name ?? "").trim()))
         .sort((a: any, b: any) => (a.display_priorities?.ES ?? a.display_priority ?? 99) - (b.display_priorities?.ES ?? b.display_priority ?? 99))
-        .slice(0, 14).map((p: any) => ({ id: p.provider_id, name: p.provider_name, logo: p.logo_path }));
+        .map((p: any) => ({ id: p.provider_id, name: NICE[(p.provider_name ?? "").toLowerCase()] ?? p.provider_name, logo: p.logo_path }));
       return json({ providers: list });
     }
     if (body.action === "round") {
