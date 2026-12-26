@@ -171,17 +171,19 @@ function prefs() {
   const gs = {};
   S.votes.forEach((v) => (byId[v.movie_id]?.genres ?? []).forEach((g) => (gs[g.id] = (gs[g.id] ?? 0) + (w[v.gesture] ?? 0))));
   return sb.from("likes").select("tag_key").eq("session_id", S.session.id).then(({ data }) => {
-    const people = new Set(), kws = new Set();
+    const people = new Set(), kws = new Set(), decades = new Set(); let awards = false;
     (data ?? []).forEach(({ tag_key: k }) => {
       if (k.startsWith("g:")) { const g = Number(k.split(":")[1]); gs[g] = (gs[g] ?? 0) + 2; }
       else if (k.startsWith("p:")) people.add(Number(k.slice(2)));
+      else if (k.startsWith("d:")) decades.add(Number(k.slice(2)));
+      else if (k === "o:oscar") awards = true;
       else if (k.startsWith("t:")) Object.values(byId).forEach((c) => c.tags.filter((t) => t.key === k).forEach((t) => (t.kw ?? []).forEach((x) => kws.add(x))));
     });
     const sorted = Object.entries(gs).sort((a, b) => b[1] - a[1]);
     return {
       likeGenres: sorted.filter(([, v]) => v > 0).slice(0, 3).map(([g]) => Number(g)),
       avoidGenres: sorted.filter(([, v]) => v <= -3).map(([g]) => Number(g)),
-      likePeople: [...people], likeKeywords: [...kws],
+      likePeople: [...people], likeKeywords: [...kws], likeDecades: [...decades], likeAwards: awards,
       exclude: [...Object.keys(byId).map(Number), ...S.people.flatMap((p) => p.seen ?? [])],
       learned: { like: sorted.filter(([, v]) => v > 0).slice(0, 3).map(([g]) => g), avoid: sorted.filter(([, v]) => v <= -3).map(([g]) => g), byId },
     };
@@ -355,12 +357,17 @@ function swipe() {
   const cards = roundCards(), i = myVotes().length, c = cards[i];
   if (!c) return "";
   const r = S.session.round;
-  const tags = [
-    ...c.genres.map((g) => ({ key: "g:" + g.id, label: g.name })),
-    ...(c.director ? [{ key: "p:" + c.director.id, label: c.director.name, pre: "Dir." }] : []),
-    ...c.cast.map((a) => ({ key: "p:" + a.id, label: a.name })),
-    ...c.tags.map((t) => ({ key: t.key, label: t.label })),
-  ];
+  // Etiquetas ordenadas por secciones; todas se pueden marcar con corazón
+  const dec = c.year ? Math.floor(Number(c.year) / 10) * 10 : null;
+  const sections = [
+    ["Género", c.genres.map((g) => ({ key: "g:" + g.id, label: g.name }))],
+    ["Dirige", c.director ? [{ key: "p:" + c.director.id, label: c.director.name }] : []],
+    ["Reparto", c.cast.map((a) => ({ key: "p:" + a.id, label: a.name }))],
+    ["Va de", c.tags.map((t) => ({ key: t.key, label: t.label }))],
+    ["Época", [...(dec ? [{ key: "d:" + dec, label: "Años " + (dec >= 2000 ? dec : String(dec).slice(2)) }] : []),
+               ...(c.oscars ? [{ key: "o:oscar", label: `Ganó ${c.oscars} Óscar` }] : [])]],
+  ].filter(([, list]) => list.length);
+  const chip = (t) => `<button type="button" class="tag ${S.likes.has(t.key) ? "on" : ""}" data-like="${esc(t.key)}" aria-pressed="${S.likes.has(t.key)}">${S.likes.has(t.key) ? ico("heart", 13, "#fff", "#fff") : ""}${esc(t.label)}</button>`;
   const rating = c.imdb ? `<b>★ ${esc(c.imdb)}</b> IMDb` : c.tmdbRating ? `<b>★ ${esc(c.tmdbRating)}</b> TMDB` : "";
   const meta = [rating, c.year, c.runtime ? c.runtime + " min" : ""].filter(Boolean).join(" · ");
   return `<section class="screen" style="gap:12px">
@@ -374,7 +381,7 @@ function swipe() {
       <h2>${esc(c.title)}</h2>
       <div class="meta">${meta}</div>
       <p class="syn">${esc(c.overview)}</p>
-      <div class="tags">${tags.map((t) => `<button type="button" class="tag ${S.likes.has(t.key) ? "on" : ""}" data-like="${esc(t.key)}" aria-pressed="${S.likes.has(t.key)}">${S.likes.has(t.key) ? ico("heart", 13, "#fff", "#fff") : ""}${t.pre ? `<small>${t.pre}</small>` : ""}${esc(t.label)}</button>`).join("")}</div>
+      <div class="tagrows">${sections.map(([label, list]) => `<div class="tagrow"><span class="tl">${label}</span><div class="tags">${list.map(chip).join("")}</div></div>`).join("")}</div>
       <div class="overlay" id="ov"></div>
     </article></div>
     <div class="gestures">${BTN_ORDER.map((k) => `<button class="g ${k === "right" ? "big" : ""}" data-vote="${k}"><span class="c" style="box-shadow:0 8px 20px ${G[k].c}33">${ico(G[k].icon, k === "right" ? 26 : 22, G[k].c)}</span>${G[k].label === "Paso por ahora" ? "Paso" : G[k].label}</button>`).join("")}</div>

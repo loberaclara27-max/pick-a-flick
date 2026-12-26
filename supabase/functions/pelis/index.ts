@@ -83,6 +83,7 @@ const shuffle = <T>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i 
 type Prefs = {
   providers: number[]; kids: boolean; exclude: number[];
   likeGenres?: number[]; avoidGenres?: number[]; likePeople?: number[]; likeKeywords?: number[];
+  likeDecades?: number[]; likeAwards?: boolean;
   round?: number;
 };
 
@@ -168,6 +169,8 @@ async function round(p: Prefs) {
     if (lg[0]) plan.push({ with_genres: lg[0] }, { with_genres: lg[0], sort_by: "vote_average.desc", "vote_count.gte": 1500 });
     if (p.likePeople?.length) plan.push({ with_people: p.likePeople.slice(0, 4).join("|") });
     if (p.likeKeywords?.length) plan.push({ with_keywords: p.likeKeywords.slice(0, 6).join("|") });
+    for (const d of (p.likeDecades ?? []).slice(0, 2)) plan.push({ ...(lg[0] ? { with_genres: lg[0] } : {}), "primary_release_date.gte": `${d}-01-01`, "primary_release_date.lte": `${d + 9}-12-31` });
+    if (p.likeAwards) plan.push({ ...(lg[0] ? { with_genres: lg[0] } : {}), sort_by: "vote_average.desc", "vote_count.gte": 4000 });
     if (lg[1]) plan.push({ with_genres: lg[1] });
     if (lg[0] && lg[1]) plan.push({ with_genres: `${lg[0]},${lg[1]}` });
     if (lg[2]) plan.push({ with_genres: lg[2] });
@@ -200,6 +203,7 @@ Deno.serve(async (req) => {
         kids: !!body.kids, exclude: (body.exclude ?? []).map(Number).slice(0, 500), round: Number(body.round ?? 1),
         likeGenres: (body.likeGenres ?? []).map(Number).slice(0, 3), avoidGenres: (body.avoidGenres ?? []).map(Number).slice(0, 6),
         likePeople: (body.likePeople ?? []).map(Number).slice(0, 6), likeKeywords: (body.likeKeywords ?? []).map(Number).slice(0, 10),
+        likeDecades: (body.likeDecades ?? []).map(Number).filter((d: number) => d >= 1900 && d <= 2030).slice(0, 2), likeAwards: !!body.likeAwards,
       };
       return json({ movies: await round(p) });
     }
