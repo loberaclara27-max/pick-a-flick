@@ -303,24 +303,30 @@ function bindSearch() {
 function ranking() {
   const r = S.session.round, st = roundState(r), win = new Set(winners(r).map((c) => c.id));
   const next = nextCards();
-  const top = st.scored[0];
+  const top = st.scored[0], c = top.c, rest = st.scored.slice(1);
+  const votesRow = (vs) => vs.map((x) => x.g ? `<span title="${esc(x.p.name)}: ${G[x.g].label}">${ico(G[x.g].icon, 15, G[x.g].c)}</span>` : "").join("");
   return `<section class="screen">
-    <div class="stack" style="gap:6px"><div class="kicker">Fin de la tanda ${r}</div><h2>Así ha quedado</h2>
-      <p class="muted small">Pasan a la siguiente tanda las que tienen el sí de más de la mitad. Si ninguna lo tiene, pasan las 3 con más síes.</p></div>
-    <div class="panel stack" style="gap:4px">${st.scored.map(({ c, yes, vs }) => `<div class="hit">
+    <div style="text-align:center" class="stack"><div class="kicker">Fin de la tanda ${r} · ${top.yes === st.voters.length ? "¡Match!" : "La que más gusta"}</div><h2>${top.yes} de ${st.voters.length} dicen que sí</h2></div>
+    ${resultCard(c)}
+    <div style="text-align:center"><h2 style="font-size:30px">${esc(c.title)}</h2>
+      <p class="muted small" style="margin-top:4px">${[c.imdb ? "★ " + c.imdb + " IMDb" : "", c.year, c.runtime ? c.runtime + " min" : "", c.where?.[0] ? "en " + c.where[0] : ""].filter(Boolean).map(esc).join(" · ")}</p></div>
+    <div class="panel stack" style="gap:2px">${top.vs.map(({ p, g }) => { const m = G[g]; return `<div class="person">${avatar(p.name, S.people.indexOf(p))}<div class="grow">${esc(p.name)}</div>${m ? `<span class="pill" style="background:${m.soft};color:${m.c}">${ico(m.icon, 14, m.c)}${m.label}</span>` : ""}</div>`; }).join("")}</div>
+    ${rest.length ? `<div class="stack"><label>El resto, por orden</label>
+    <div class="panel stack" style="gap:4px">${rest.map(({ c, yes, vs }, k) => `<div class="hit">
+      <span class="muted small" style="width:16px;text-align:right;font-weight:700">${k + 2}</span>
       ${c.poster ? `<img src="${IMG}w92${esc(c.poster)}" alt="">` : '<span class="noimg"></span>'}
       <div class="grow"><div class="ht">${esc(c.title)}</div>
-        <div class="row" style="gap:4px;margin-top:3px">${vs.map((x) => x.g ? `<span title="${esc(x.p.name)}: ${G[x.g].label}">${ico(G[x.g].icon, 15, G[x.g].c)}</span>` : "").join("")}<span class="muted small" style="margin-left:4px">${yes} de ${vs.length}</span></div></div>
+        <div class="row" style="gap:4px;margin-top:3px">${votesRow(vs)}<span class="muted small" style="margin-left:4px">${yes} de ${vs.length}</span></div></div>
       ${win.has(c.id) ? '<span class="pill" style="background:#E6F4EA;color:#2E7D4A">Pasa</span>' : ""}</div>`).join("")}</div>
+      <p class="muted small">Pasan a la siguiente tanda las que tienen el sí de más de la mitad (la primera también${win.has(c.id) ? "" : " si lo tiene"}). Si ninguna lo tiene, pasan las 3 con más síes.</p></div>` : ""}
     <div class="stack"><label>Propuestas para la tanda ${r + 1}</label>
       <p class="muted small">Cualquiera puede añadir una peli. Se votará junto a las que pasan.</p>
       ${propList(r + 1, isHost())}
       ${searchBox(r + 1, "Busca una peli para proponer…")}</div>
-    <div class="grow"></div>
     ${isHost()
-      ? `<div class="stack"><button class="btn full" id="next" ${S.busy || next.length < 2 ? "disabled" : ""}>Votar la tanda ${r + 1} (${next.length} pelis)</button>
-         <button class="btn ghost full" id="approve">Quedarnos con «${esc(top.c.title)}»</button></div>`
-      : `<p class="muted" style="text-align:center">${esc(host()?.name ?? "El anfitrión")} decide si os quedáis con «${esc(top.c.title)}» o votáis otra tanda.</p>`}
+      ? `<div class="stack"><button class="btn full" id="approve">Quedarnos con «${esc(c.title)}»</button>
+         <button class="btn ghost full" id="next" ${S.busy || next.length < 2 ? "disabled" : ""}>Votar la tanda ${r + 1} (${next.length} pelis)</button></div>`
+      : `<p class="muted" style="text-align:center">${esc(host()?.name ?? "El anfitrión")} decide si os quedáis con «${esc(c.title)}» o votáis otra tanda.</p>`}
   </section>`;
 }
 
