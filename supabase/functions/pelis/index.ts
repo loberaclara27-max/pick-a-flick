@@ -211,8 +211,24 @@ Deno.serve(async (req) => {
       const q = String(body.query ?? "").trim().slice(0, 80);
       if (q.length < 2) return json({ results: [] });
       const d = await tmdb("/search/movie", { query: q, language: "es-ES", region: "ES", include_adult: false });
-      const results = (d.results ?? []).filter((m: any) => m.poster_path).slice(0, 8)
-        .map((m: any) => ({ id: m.id, title: m.title, year: (m.release_date ?? "").slice(0, 4), poster: m.poster_path }));
+      const providers = (body.providers ?? []).map(Number).filter(Boolean).slice(0, 12);
+      const kids = !!body.kids;
+      const base = (d.results ?? []).filter((m: any) => m.poster_path).slice(0, 8);
+      const results = await Promise.all(base.map(async (m: any) => {
+        const out: any = { id: m.id, title: m.title, year: (m.release_date ?? "").slice(0, 4), poster: m.poster_path, warn: [] as string[] };
+        try {
+          const x = await tmdb(`/movie/${m.id}`, { append_to_response: "watch/providers,release_dates" });
+          const flat = x["watch/providers"]?.results?.ES?.flatrate ?? [];
+          const mine = flat.filter((p: any) => providers.includes(p.provider_id));
+          out.where = [...new Set(flat.filter((p: any) => OK.test((p.provider_name ?? "").trim()) && (!providers.length || providers.includes(p.provider_id))).map((p: any) => nice(p.provider_name)))];
+          if (providers.length && !mine.length) out.warn.push(flat.length ? "No está en vuestras plataformas" : "No está en ninguna plataforma de suscripción");
+          const es = (x.release_dates?.results ?? []).find((r: any) => r.iso_3166_1 === "ES");
+          const cert = (es?.release_dates ?? []).map((r: any) => (r.certification ?? "").trim()).find((c: string) => c) ?? "";
+          out.cert = cert;
+          if (kids && cert && !/^(A|TP|APTA|7|12)$/i.test(cert)) out.warn.push(`No recomendada para menores de 13 (${cert})`);
+        } catch { /* sin datos extra */ }
+        return out;
+      }));
       return json({ results });
     }
     if (body.action === "cards") {

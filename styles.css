@@ -137,3 +137,6 @@ input[type=text]:focus{outline:none;border-color:var(--violet)}
 .dchip.c2 svg{animation:dh2 8s infinite}
 @keyframes dh1{0%,34%{width:0;opacity:0}35%,92%{width:13px;opacity:1}100%{width:0;opacity:0}}
 @keyframes dh2{0%,54%{width:0;opacity:0}55%,92%{width:13px;opacity:1}100%{width:0;opacity:0}}
+.hit.warn img,.hit.warn .ht{opacity:.45;filter:grayscale(1)}
+.hit.warn .ht{color:var(--muted)}
+.wtxt{font-size:12px;font-weight:600;color:#A0522D;margin-top:2px}

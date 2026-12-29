@@ -294,14 +294,15 @@ function runSearch(q, forRound) {
   clearTimeout(searchT);
   searchT = setTimeout(async () => {
     if (q.trim().length < 2) { S.search.results = []; paintResults(forRound); return; }
-    try { S.search.results = (await fn({ action: "search", query: q })).results ?? []; } catch { S.search.results = []; }
+    try { S.search.results = (await fn({ action: "search", query: q, providers: S.session?.providers ?? [], kids: !!S.session?.kids })).results ?? []; } catch { S.search.results = []; }
     if (S.search.q === q) paintResults(forRound);
   }, 350);
 }
 function searchResults(forRound) {
   const taken = new Set(propsFor(forRound).map((p) => p.movie_id));
-  return S.search.results.map((m) => `<div class="hit">${m.poster ? `<img src="${IMG}w92${esc(m.poster)}" alt="">` : '<span class="noimg"></span>'}
-    <div class="grow"><div class="ht">${esc(m.title)}</div><div class="muted small">${esc(m.year)}</div></div>
+  return S.search.results.map((m) => `<div class="hit ${m.warn?.length ? "warn" : ""}">${m.poster ? `<img src="${IMG}w92${esc(m.poster)}" alt="">` : '<span class="noimg"></span>'}
+    <div class="grow"><div class="ht">${esc(m.title)}</div><div class="muted small">${esc([m.year, m.where?.length ? m.where.join(", ") : ""].filter(Boolean).join(" · "))}</div>
+      ${(m.warn ?? []).map((w) => `<div class="wtxt">${esc(w)}</div>`).join("")}</div>
     ${taken.has(m.id) ? '<span class="pill" style="background:var(--chip)">Añadida</span>' : `<button class="btn ghost addbtn" data-add="${m.id}" data-for="${forRound}">Añadir</button>`}</div>`).join("");
 }
 function paintResults(forRound) {
@@ -442,9 +443,10 @@ function create() {
     <div class="stack"><label for="f-session">Nombre de la sesión</label><input type="text" id="f-session" value="${esc(f.session)}" maxlength="60"></div>
     <div class="stack"><label>¿Qué plataformas tenéis?</label>
       <div class="chips">${prov.length ? prov.map((p) => `<button type="button" class="chip" data-prov="${p.id}" aria-pressed="${f.prov.has(p.id)}">${esc(p.name)}</button>`).join("") : `<span class="muted small">Cargando plataformas…</span>`}</div>
-      <p class="muted small">${f.mode === "custom" ? "Para enseñaros en cuál está cada peli." : "Solo saldrán pelis incluidas en estas plataformas en España."}</p></div>
-    ${f.mode === "custom" ? "" : `<div class="stack"><label>¿Quién va a verla?</label>
-      <div class="seg"><button type="button" class="chip" data-kids="0" aria-pressed="${!f.kids}">Todos +13</button><button type="button" class="chip" data-kids="1" aria-pressed="${f.kids}">Hay menores de 13</button></div></div>`}
+      <p class="muted small">${f.mode === "custom" ? "Las pelis que no estén en estas plataformas saldrán en gris al buscarlas." : "Solo saldrán pelis incluidas en estas plataformas en España."}</p></div>
+    <div class="stack"><label>¿Quién va a verla?</label>
+      <div class="seg"><button type="button" class="chip" data-kids="0" aria-pressed="${!f.kids}">Todos +13</button><button type="button" class="chip" data-kids="1" aria-pressed="${f.kids}">Hay menores de 13</button></div>
+      ${f.mode === "custom" ? '<p class="muted small">Si buscas una peli que no cuadre, saldrá en gris.</p>' : ""}</div>
     <div class="grow"></div>
     <button class="btn full" id="do-create" ${S.busy ? "disabled" : ""}>${S.busy ? "Creando…" : "Crear sesión"}</button>
   </section>`;
