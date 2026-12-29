@@ -215,8 +215,7 @@ async function newRound() {
 function winners(r) {
   const st = roundState(r);
   if (!st.allDone) return [];
-  const half = Math.ceil(st.voters.length / 2);
-  let w = st.scored.filter((x) => x.yes > 0 && x.yes >= half);
+  let w = st.scored.filter((x) => x.yes > 0 && x.yes > st.voters.length / 2);
   if (!w.length) w = st.scored.filter((x) => x.yes > 0).slice(0, 3);
   if (!w.length) w = st.scored.slice(0, 3);
   return w.slice(0, 6).map((x) => x.c);
@@ -304,7 +303,7 @@ function ranking() {
   const top = st.scored[0];
   return `<section class="screen">
     <div class="stack" style="gap:6px"><div class="kicker">Fin de la tanda ${r}</div><h2>Así ha quedado</h2>
-      <p class="muted small">Las marcadas pasan a la siguiente tanda: les ha dicho que sí al menos la mitad.</p></div>
+      <p class="muted small">Pasan a la siguiente tanda las que tienen el sí de más de la mitad. Si ninguna lo tiene, pasan las 3 con más síes.</p></div>
     <div class="panel stack" style="gap:4px">${st.scored.map(({ c, yes, vs }) => `<div class="hit">
       ${c.poster ? `<img src="${IMG}w92${esc(c.poster)}" alt="">` : '<span class="noimg"></span>'}
       <div class="grow"><div class="ht">${esc(c.title)}</div>
