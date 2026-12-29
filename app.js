@@ -64,7 +64,7 @@ async function fn(body) {
 const S = {
   view: "home", session: null, me: null, people: [], votes: [], likes: new Set(), busy: false,
   tut: { step: 0, wrong: null, fly: null }, providers: null, form: { name: "", session: "Peli de esta noche", prov: new Set(store.get("prov", [])), kids: false, mode: "auto" },
-  props: [], search: { q: "", results: [], loading: false },
+  props: [], search: { q: "", results: [], loading: false }, sug: {},
   channel: null, poll: null,
 };
 const isHost = () => !!S.me?.is_host;
@@ -252,6 +252,38 @@ async function addProposal(id, forRound) {
   S.busy = false; route();
   document.getElementById("q")?.focus();
 }
+async function addCard(card, forRound) {
+  if (propsFor(forRound).some((p) => p.movie_id === card.id)) return;
+  const { error } = await sb.from("proposals").insert({ session_id: S.session.id, for_round: forRound, movie_id: card.id, card, participant_id: S.me.id });
+  if (error && !/duplicate/.test(error.message)) return toast(error.message);
+  await refresh(); toast(`«${card.title}» añadida`); route();
+}
+async function loadSuggestions(r) {
+  const key = S.session.id + ":" + r;
+  if (key in S.sug) return;
+  S.sug[key] = "loading";
+  try {
+    const { data } = await sb.from("likes").select("tag_key").eq("session_id", S.session.id).limit(1);
+    if (!data?.length) { S.sug[key] = null; return route(); }
+    const p = await prefs();
+    const exclude = [...p.exclude, ...S.props.map((x) => x.movie_id)];
+    const { movies } = await fn({ action: "round", round: 2, providers: S.session.providers, kids: false, ...p, exclude });
+    S.sug[key] = (movies ?? []).slice(0, 4);
+  } catch { S.sug[key] = null; }
+  route();
+}
+function sugBlock(r) {
+  const v = S.sug[S.session.id + ":" + r];
+  if (v === undefined) { setTimeout(() => loadSuggestions(r), 0); return ""; }
+  if (v === null || (Array.isArray(v) && !v.length)) return "";
+  if (v === "loading") return `<div class="stack"><label>Ideas para la tanda ${r + 1}</label><p class="muted small">Buscando pelis con lo que os ha gustado…</p></div>`;
+  const taken = new Set(propsFor(r + 1).map((p) => p.movie_id));
+  return `<div class="stack"><label>Ideas para la tanda ${r + 1}</label>
+    <p class="muted small">Mezclan lo que habéis marcado con corazón. Solo tú las ves.</p>
+    <div class="panel stack" style="gap:6px">${v.map((m, k) => `<div class="hit">${m.poster ? `<img src="${IMG}w92${esc(m.poster)}" alt="">` : '<span class="noimg"></span>'}
+      <div class="grow"><div class="ht">${esc(m.title)}</div><div class="muted small">${esc([m.year, m.genres?.[0]?.name, m.director?.name].filter(Boolean).join(" · "))}</div></div>
+      ${taken.has(m.id) ? '<span class="pill" style="background:var(--chip)">Añadida</span>' : `<button class="btn ghost addbtn" data-sug="${k}">Añadir</button>`}</div>`).join("")}</div></div>`;
+}
 async function removeProposal(id, forRound) {
   await sb.from("proposals").delete().match({ session_id: S.session.id, for_round: forRound, movie_id: id });
   await refresh(); route();
@@ -319,6 +351,7 @@ function ranking() {
         <div class="row" style="gap:4px;margin-top:3px">${votesRow(vs)}<span class="muted small" style="margin-left:4px">${yes} de ${vs.length}</span></div></div>
       ${win.has(c.id) ? '<span class="pill" style="background:#E6F4EA;color:#2E7D4A">Pasa</span>' : ""}</div>`).join("")}</div>
       <p class="muted small">Pasan a la siguiente tanda las que tienen el sí de más de la mitad (la primera también${win.has(c.id) ? "" : " si lo tiene"}). Si ninguna lo tiene, pasan las 3 con más síes.</p></div>` : ""}
+    ${isHost() ? sugBlock(r) : ""}
     <div class="stack"><label>Propuestas para la tanda ${r + 1}</label>
       <p class="muted small">Cualquiera puede añadir una peli. Se votará junto a las que pasan.</p>
       ${propList(r + 1, isHost())}
@@ -746,7 +779,9 @@ const bind = {
   },
   waiting() { on("close-round", "click", closeRound); on("undo", "click", undo); },
   summary() { on("next", "click", newRound); },
-  ranking() { on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
+  ranking() {
+    document.querySelectorAll("[data-sug]").forEach((b) => b.addEventListener("click", () => { const v = S.sug[S.session.id + ":" + S.session.round]; const c = Array.isArray(v) ? v[Number(b.dataset.sug)] : null; if (c) { b.disabled = true; b.textContent = "…"; addCard(c, S.session.round + 1); } }));
+    on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
   result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
   done() { on("again", "click", () => { location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
   notfound() { on("home", "click", () => { location.hash = ""; S.view = "home"; render(); }); },
