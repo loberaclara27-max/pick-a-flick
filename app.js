@@ -624,6 +624,10 @@ function waiting() {
       <p class="muted small">Puedes cambiar cualquier voto hasta que terminen todos.</p>
       <div class="panel stack" style="gap:10px">${roundCards().map((c) => { const mine = myVotes().find((v) => v.movie_id === c.id)?.gesture;
         return `<div class="rv"><div class="ht">${esc(c.title)}</div><div class="rvb">${BTN_ORDER.map((k) => `<button class="mini ${mine === k ? "on" : ""}" data-cv="${c.id}" data-g="${k}" aria-label="${G[k].label}" aria-pressed="${mine === k}" style="${mine === k ? `background:${G[k].soft};border-color:${G[k].c}` : ""}">${ico(G[k].icon, 18, G[k].c)}</button>`).join("")}</div></div>`; }).join("")}</div></div>
+    ${isCustom() ? `<div class="stack" style="width:100%;text-align:left"><label>Propón una peli para la tanda ${r + 1}</label>
+      <p class="muted small">Se votará en la siguiente tanda junto a las que pasen.</p>
+      ${propList(r + 1, isHost())}
+      ${searchBox(r + 1, "Busca una peli para proponer…")}</div>` : ""}
     ${isHost() ? '<button class="btn link" id="close-round">Seguir sin esperar a los que faltan</button>' : ""}
   </section>`;
 }
@@ -813,7 +817,7 @@ const bind = {
     document.querySelectorAll("[data-vote]").forEach((b) => b.addEventListener("click", () => vote(b.dataset.vote)));
     document.querySelectorAll("[data-like]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); toggleLike(b.dataset.like); }));
   },
-  waiting() { on("close-round", "click", closeRound); document.querySelectorAll("[data-cv]").forEach((b) => b.addEventListener("click", () => changeVote(Number(b.dataset.cv), b.dataset.g))); },
+  waiting() { if (isCustom()) bindSearch(); on("close-round", "click", closeRound); document.querySelectorAll("[data-cv]").forEach((b) => b.addEventListener("click", () => changeVote(Number(b.dataset.cv), b.dataset.g))); },
   summary() { on("next", "click", newRound); },
   ranking() {
     document.querySelectorAll("[data-sug]").forEach((b) => b.addEventListener("click", () => { const v = S.sug[S.session.id + ":" + S.session.round]; const c = Array.isArray(v) ? v[Number(b.dataset.sug)] : null; if (c) { b.disabled = true; b.textContent = "…"; addCard(c, S.session.round + 1); } }));
