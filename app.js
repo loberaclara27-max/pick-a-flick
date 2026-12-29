@@ -645,6 +645,7 @@ function result() {
   </section>`;
 }
 function done() {
+  if (!S.wait && store.get("waitlisted", false)) S.wait = "done";
   const c = S.session.winner;
   if (!c) return "";
   const hist = store.get("history", {});
@@ -655,8 +656,15 @@ function done() {
     ${resultCard(c)}
     <div style="text-align:center"><h1 style="font-size:34px">${esc(c.title)}</h1><p class="muted small" style="margin-top:6px">${[c.year, c.runtime ? c.runtime + " min" : "", c.director?.name, c.where?.length ? "en " + c.where.join(", ") : ""].filter(Boolean).map(esc).join(" · ")}</p></div>
     <div class="panel stack">
-      <div class="serif" style="font-size:20px">Tus pelis quedan guardadas en este móvil</div>
-      <p class="muted small">${wanted} que te apetecen y ${seen} marcadas como vistas. En la próxima sesión no te saldrán las que descartaste.</p>
+      <div class="serif" style="font-size:20px">Guarda tus pelis en tu perfil</div>
+      <p class="muted small">Hoy has marcado ${wanted} que te apetecen y ${seen} como vistas. Con un usuario las tendrás siempre, en cualquier móvil, y no te volverán a salir las que descartaste.</p>
+      ${S.wait === "done" ? `<div class="row" style="background:#E6F4EA;color:#2E6B44;border-radius:14px;padding:12px 14px;font-weight:600">${ico("check", 18, "#2E6B44")}<span>¡Apuntado! Te avisaremos en cuanto se puedan crear usuarios.</span></div>`
+      : S.wait === "form" ? `<div class="stack" style="background:var(--chip);border-radius:16px;padding:14px">
+          <p class="small"><b>Todavía no se pueden crear usuarios.</b> Déjanos tu email y te avisamos en cuanto esté listo.</p>
+          <form id="wait-form" class="stack"><label for="w-email" class="small">Tu email</label><input type="email" id="w-email" required autocomplete="email" placeholder="tu@email.com" style="width:100%;height:52px;border-radius:16px;border:1.5px solid var(--line);background:#fff;padding:0 16px;font-size:16px">
+          <button class="btn full" ${S.busy ? "disabled" : ""}>Avisadme</button>
+          <p class="muted" style="font-size:12px">Solo lo usaremos para avisarte de Pick a Flick.</p></form></div>`
+      : `<button class="btn full" id="want-user">Crear mi usuario</button>`}
     </div>
     <div class="grow"></div>
     <button class="btn ghost full" id="again">Nueva sesión</button>
@@ -783,7 +791,19 @@ const bind = {
     document.querySelectorAll("[data-sug]").forEach((b) => b.addEventListener("click", () => { const v = S.sug[S.session.id + ":" + S.session.round]; const c = Array.isArray(v) ? v[Number(b.dataset.sug)] : null; if (c) { b.disabled = true; b.textContent = "…"; addCard(c, S.session.round + 1); } }));
     on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
   result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
-  done() { on("again", "click", () => { location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
+  done() {
+    on("want-user", "click", () => { S.wait = "form"; render(); document.getElementById("w-email")?.focus(); });
+    on("wait-form", "submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("w-email").value.trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast("Revisa el email");
+      S.busy = true;
+      const { error } = await sb.from("waitlist").insert({ email, name: S.me?.name ?? null, session_id: S.session?.id ?? null });
+      S.busy = false;
+      if (error && !/duplicate|unique/i.test(error.message)) return toast("No se pudo guardar, prueba otra vez");
+      S.wait = "done"; store.set("waitlisted", true); render();
+    });
+    on("again", "click", () => { S.wait = null; location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
   notfound() { on("home", "click", () => { location.hash = ""; S.view = "home"; render(); }); },
 };
 
