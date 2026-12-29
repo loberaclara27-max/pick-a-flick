@@ -644,8 +644,18 @@ function result() {
       : `<p class="muted" style="text-align:center">${esc(host()?.name ?? "El anfitrión")} decide si la aprobáis o vamos a otra tanda.</p>`}
   </section>`;
 }
+async function linkWaitlist(email) {
+  const row = { email, name: S.me?.name ?? null, session_id: S.session?.id ?? null, participant_id: S.me?.id ?? null, history: store.get("history", {}) };
+  const { error } = await sb.from("waitlist").insert(row);
+  if (error && !/duplicate|unique/i.test(error.message)) throw error;
+  store.set("waitEmail", email); store.set("linked:" + S.me?.id, true);
+}
 function done() {
-  if (!S.wait && store.get("waitlisted", false)) S.wait = "done";
+  const saved = store.get("waitEmail", null);
+  if (!S.wait && saved) {
+    S.wait = "done";
+    if (!store.get("linked:" + S.me?.id, false)) linkWaitlist(saved).catch(() => {});
+  }
   const c = S.session.winner;
   if (!c) return "";
   const hist = store.get("history", {});
@@ -658,7 +668,7 @@ function done() {
     <div class="panel stack">
       <div class="serif" style="font-size:20px">Guarda tus pelis en tu perfil</div>
       <p class="muted small">Hoy has marcado ${wanted} que te apetecen y ${seen} como vistas. Con un usuario las tendrás siempre, en cualquier móvil, y no te volverán a salir las que descartaste.</p>
-      ${S.wait === "done" ? `<div class="row" style="background:#E6F4EA;color:#2E6B44;border-radius:14px;padding:12px 14px;font-weight:600">${ico("check", 18, "#2E6B44")}<span>¡Apuntado! Te avisaremos en cuanto se puedan crear usuarios.</span></div>`
+      ${S.wait === "done" ? `<div class="row" style="background:#E6F4EA;color:#2E6B44;border-radius:14px;padding:12px 14px;font-weight:600">${ico("check", 18, "#2E6B44")}<span>Guardado para ${esc(store.get("waitEmail", "tu email"))}. Cuando crees tu usuario con ese email, tendrás estas pelis.</span></div><button class="btn link small" id="change-email" style="height:36px;align-self:flex-start;padding:0">Usar otro email</button>`
       : S.wait === "form" ? `<div class="stack" style="background:var(--chip);border-radius:16px;padding:14px">
           <p class="small"><b>Todavía no se pueden crear usuarios.</b> Déjanos tu email y te avisamos en cuanto esté listo.</p>
           <form id="wait-form" class="stack"><label for="w-email" class="small">Tu email</label><input type="email" id="w-email" required autocomplete="email" placeholder="tu@email.com" style="width:100%;height:52px;border-radius:16px;border:1.5px solid var(--line);background:#fff;padding:0 16px;font-size:16px">
@@ -792,16 +802,15 @@ const bind = {
     on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
   result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
   done() {
+    on("change-email", "click", () => { S.wait = "form"; render(); });
     on("want-user", "click", () => { S.wait = "form"; render(); document.getElementById("w-email")?.focus(); });
     on("wait-form", "submit", async (e) => {
       e.preventDefault();
       const email = document.getElementById("w-email").value.trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast("Revisa el email");
       S.busy = true;
-      const { error } = await sb.from("waitlist").insert({ email, name: S.me?.name ?? null, session_id: S.session?.id ?? null });
-      S.busy = false;
-      if (error && !/duplicate|unique/i.test(error.message)) return toast("No se pudo guardar, prueba otra vez");
-      S.wait = "done"; store.set("waitlisted", true); render();
+      try { await linkWaitlist(email); } catch { S.busy = false; return toast("No se pudo guardar, prueba otra vez"); }
+      S.busy = false; S.wait = "done"; render();
     });
     on("again", "click", () => { S.wait = null; location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
   notfound() { on("home", "click", () => { location.hash = ""; S.view = "home"; render(); }); },
