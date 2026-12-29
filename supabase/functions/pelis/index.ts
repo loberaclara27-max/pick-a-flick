@@ -66,6 +66,7 @@ const TONE: Record<number, string> = {
 };
 const NICE: Record<string, string> = { "disney plus": "Disney+", "apple tv": "Apple TV+", "amazon prime video": "Prime Video", "hbo max": "Max" };
 const nice = (n: string) => NICE[(n ?? "").trim().toLowerCase()] ?? (n ?? "").trim();
+const OK = /^(netflix|amazon prime video|disney plus|max|hbo max|movistar plus\+|movistar plus\+ ficción total|filmin|skyshowtime|apple tv\+?|atresplayer|flixolé|mubi|crunchyroll)$/i;
 const ROUND1_POOL = [35, 28, 878, 27, 10749, 18, 53, 12, 16, 80];
 const KIDS_POOL = [16, 10751, 35, 12, 14, 878, 28];
 
@@ -141,7 +142,7 @@ async function card(id: number, providers: number[]) {
   const g0 = m.genres?.[0]?.id;
   if (g0 && TONE[g0]) tags.push({ key: "g:" + g0 + ":tono", label: TONE[g0], kind: "tono" });
   const es = m["watch/providers"]?.results?.ES?.flatrate ?? [];
-  const where = es.filter((p: any) => !providers.length || providers.includes(p.provider_id)).map((p: any) => nice(p.provider_name));
+  const where = [...new Set(es.filter((p: any) => OK.test((p.provider_name ?? "").trim()) && (!providers.length || providers.includes(p.provider_id))).map((p: any) => nice(p.provider_name)))];
   const o = await omdb(m.external_ids?.imdb_id ?? m.imdb_id);
   return {
     id: m.id, title: m.title, year: (m.release_date ?? "").slice(0, 4), runtime: m.runtime ?? null,
@@ -190,7 +191,6 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     if (body.action === "providers") {
       const d = await tmdb("/watch/providers/movie", { watch_region: "ES", language: "es-ES" });
-      const OK = /^(netflix|amazon prime video|disney plus|max|hbo max|movistar plus\+|movistar plus\+ ficción total|filmin|skyshowtime|apple tv\+?|atresplayer|flixolé|mubi|crunchyroll)$/i;
       const list = (d.results ?? [])
         .filter((p: any) => OK.test((p.provider_name ?? "").trim()))
         .sort((a: any, b: any) => (a.display_priorities?.ES ?? a.display_priority ?? 99) - (b.display_priorities?.ES ?? b.display_priority ?? 99))

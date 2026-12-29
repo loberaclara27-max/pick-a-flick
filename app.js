@@ -238,6 +238,7 @@ async function newCustomRound() {
   await refresh();
 }
 async function addProposal(id, forRound) {
+  document.activeElement?.blur?.();
   if (propsFor(forRound).some((p) => p.movie_id === id)) return;
   S.busy = true;
   try {
