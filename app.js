@@ -339,6 +339,17 @@ async function vote(g) {
   const { error } = await sb.from("votes").upsert({ session_id: S.session.id, participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g });
   if (error) toast("No se guardó el voto, reintenta");
 }
+async function undo() {
+  const r = S.session.round, n = myVotes(r).length;
+  const c = roundCards(r)[n - 1];
+  if (!c) return;
+  S.votes = S.votes.filter((v) => !(v.participant_id === S.me.id && v.round === r && v.movie_id === c.id));
+  const hist = store.get("history", {}); delete hist[c.id]; store.set("history", hist);
+  S.view = "swipe"; render();
+  const { error } = await sb.from("votes").delete().match({ participant_id: S.me.id, round: r, movie_id: c.id });
+  if (error) toast("No se pudo deshacer, reintenta");
+  toast(`Deshecho: «${c.title}»`);
+}
 async function toggleLike(key) {
   const on = S.likes.has(key);
   on ? S.likes.delete(key) : S.likes.add(key);
@@ -431,6 +442,7 @@ function lobby() {
     ${searchBox(1, "Busca una peli para añadir…")}
     <div class="stack"><label>Las pelis que vais a votar (${n})</label>${propList(1, true) || '<p class="muted small">Aún no has añadido ninguna.</p>'}</div>
     <div class="grow"></div>
+    <div class="panel stack" style="gap:6px"><label>¿Estáis todos? Votaréis ${S.people.length}:</label><p class="small">${S.people.map((p) => esc(p.name)).join(", ")}</p><p class="muted small">Si falta alguien, vuelve a «← Invitar» y pásale el enlace. También puede entrar más tarde y votar la tanda en marcha.</p></div>
     <button class="btn full" id="start" ${S.busy || n < 2 ? "disabled" : ""}>${n < 2 ? "Añade al menos 2 pelis" : `Empezar a votar (${n} pelis)`}</button>
   </section>`;
   }
@@ -518,7 +530,7 @@ function swipe() {
   const rating = c.imdb ? `<b>★ ${esc(c.imdb)}</b> IMDb` : c.tmdbRating ? `<b>★ ${esc(c.tmdbRating)}</b> TMDB` : "";
   const meta = [rating, c.year, c.runtime ? c.runtime + " min" : ""].filter(Boolean).join(" · ");
   return `<section class="screen" style="gap:12px">
-    <div class="row between"><div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 && !isCustom() ? " · afinada" : ""}</div>
+    <div class="row between"><div class="row" style="gap:6px">${i > 0 ? `<button class="undo" id="undo" aria-label="Deshacer el último gesto">↶ Deshacer</button>` : ""}<div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 && !isCustom() ? " · afinada" : ""}</div></div>
       ${cards.length > 8 ? `<span class="small muted" style="font-weight:600">${i + 1} de ${cards.length}</span>` : `<div class="progress">${cards.map((_, k) => `<i class="${k < i ? "on" : k === i ? "cur" : ""}"></i>`).join("")}</div>`}</div>
     <div class="deck"><article class="card" id="drag">
       ${c.poster ? `<img class="glow" src="${IMG}w185${esc(c.poster)}" alt="">` : ""}
@@ -541,6 +553,7 @@ function waiting() {
     <h2>Has terminado la tanda ${r}</h2>
     <p class="muted">Esperando a que terminen los demás…</p>
     <div class="panel stack" style="width:100%;text-align:left">${S.people.map((p, i) => { const k = votesOf(p.id, r).length; return `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}</div><span class="small" style="font-weight:600;color:${k >= n ? "var(--green)" : "var(--muted)"}">${k >= n ? "Terminado" : `Votando · ${k} de ${n}`}</span></div>`; }).join("")}</div>
+    <button class="btn ghost" id="undo">↶ Deshacer mi último gesto</button>
     ${isHost() ? '<button class="btn link" id="close-round">Seguir sin esperar a los que faltan</button>' : ""}
   </section>`;
 }
@@ -706,10 +719,11 @@ const bind = {
   tutEnd() { on("tut-done", "click", () => { S.view = "x"; route(); }); },
   swipe() {
     attachDrag(document.getElementById("drag"), (g) => vote(g));
+    on("undo", "click", undo);
     document.querySelectorAll("[data-vote]").forEach((b) => b.addEventListener("click", () => vote(b.dataset.vote)));
     document.querySelectorAll("[data-like]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); toggleLike(b.dataset.like); }));
   },
-  waiting() { on("close-round", "click", closeRound); },
+  waiting() { on("close-round", "click", closeRound); on("undo", "click", undo); },
   summary() { on("next", "click", newRound); },
   ranking() { on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
   result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
