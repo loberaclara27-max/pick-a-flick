@@ -246,9 +246,11 @@ async function addProposal(id, forRound) {
     if (!card) throw new Error("No encuentro esa peli");
     const { error } = await sb.from("proposals").insert({ session_id: S.session.id, for_round: forRound, movie_id: card.id, card, participant_id: S.me.id });
     if (error && !/duplicate/.test(error.message)) throw error;
+    S.search = { q: "", results: [], loading: false };
     await refresh(); toast(`«${card.title}» añadida`);
   } catch (e) { toast(e.message); }
   S.busy = false; route();
+  document.getElementById("q")?.focus();
 }
 async function removeProposal(id, forRound) {
   await sb.from("proposals").delete().match({ session_id: S.session.id, for_round: forRound, movie_id: id });
@@ -277,7 +279,7 @@ function paintResults(forRound) {
   el.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; b.textContent = "…"; addProposal(Number(b.dataset.add), Number(b.dataset.for)); }));
 }
 function searchBox(forRound, placeholder) {
-  return `<div class="stack"><input type="text" id="q" placeholder="${esc(placeholder)}" value="${esc(S.search.q)}" autocomplete="off" enterkeyhint="search" data-for="${forRound}">
+  return `<div class="stack"><div class="sbox"><input type="text" id="q" placeholder="${esc(placeholder)}" value="${esc(S.search.q)}" autocomplete="off" enterkeyhint="search" data-for="${forRound}"><button type="button" id="qclear" aria-label="Borrar búsqueda">×</button></div>
     <div id="results" class="stack" style="gap:6px">${searchResults(forRound)}</div></div>`;
 }
 function propList(forRound, canRemoveAll) {
@@ -293,6 +295,7 @@ function bindSearch() {
   if (q) {
     q.addEventListener("input", () => runSearch(q.value, Number(q.dataset.for)));
     q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); q.blur(); } });
+    on("qclear", "click", () => { q.value = ""; S.search = { q: "", results: [], loading: false }; paintResults(Number(q.dataset.for)); q.focus(); });
   }
   paintResults(q ? Number(q.dataset.for) : 1);
   document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => removeProposal(Number(b.dataset.del), Number(b.dataset.for))));
@@ -410,22 +413,33 @@ function joinV() {
 function lobby() {
   const s = S.session, url = shareUrl(s.code);
   const h = host();
+  const picking = isCustom() && isHost() && S.hostStep === "pick";
+  const people = `<div class="stack"><label>Ya estáis dentro (${S.people.length})</label>
+      ${S.people.map((p, i) => `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}${p.id === S.me.id ? " (tú)" : ""}</div><span class="muted small">${p.is_host ? "Anfitrión" : ""}</span></div>`).join("")}</div>`;
+  if (picking) {
+    const n = propsFor(1).length;
+    return `<section class="screen">
+    <div class="row between"><button class="btn link small" id="back-invite" style="padding:0;height:36px">← Invitar</button><span class="muted small">${S.people.length} dentro</span></div>
+    <div class="stack" style="gap:6px"><div class="kicker">Paso 2 de 2</div><h2>Elige las pelis</h2>
+      <p class="muted small">Los demás no las verán hasta que empiece la votación.</p></div>
+    ${searchBox(1, "Busca una peli para añadir…")}
+    <div class="stack"><label>Las pelis que vais a votar (${n})</label>${propList(1, true) || '<p class="muted small">Aún no has añadido ninguna.</p>'}</div>
+    <div class="grow"></div>
+    <button class="btn full" id="start" ${S.busy || n < 2 ? "disabled" : ""}>${n < 2 ? "Añade al menos 2 pelis" : `Empezar a votar (${n} pelis)`}</button>
+  </section>`;
+  }
   return `<section class="screen">
-    <div class="stack" style="gap:6px"><div class="kicker">Sala de espera · código ${esc(s.code)}</div><h2>${esc(s.name)}</h2></div>
+    <div class="stack" style="gap:6px"><div class="kicker">${isCustom() && isHost() ? "Paso 1 de 2 · " : ""}Sala de espera · código ${esc(s.code)}</div><h2>${esc(s.name)}</h2></div>
     <div class="panel stack"><label>Invita a quien va a verla</label>
       <div class="linkbox"><code>${esc(url)}</code><button class="btn ghost" id="share" style="height:48px;flex:none">${ico("share", 18)} Compartir</button></div>
       <p class="muted small">Entran con el enlace y su nombre. Sin registrarse.</p></div>
-    <div class="stack"><label>Ya estáis dentro (${S.people.length})</label>
-      ${S.people.map((p, i) => `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}${p.id === S.me.id ? " (tú)" : ""}</div><span class="muted small">${p.is_host ? "Anfitrión" : ""}</span></div>`).join("")}</div>
-    ${isCustom() ? (isHost()
-      ? `<div class="stack"><label>Las pelis que vais a votar (${propsFor(1).length})</label>${propList(1, true)}${searchBox(1, "Busca una peli para añadir…")}</div>`
-      : `<div class="stack"><label>${esc(h?.name ?? "El anfitrión")} está eligiendo pelis (${propsFor(1).length})</label>${propList(1, false)}</div>`) : ""}
+    ${people}
     <div class="grow"></div>
     ${isHost() && isCustom()
-      ? `<button class="btn full" id="start" ${S.busy || propsFor(1).length < 2 ? "disabled" : ""}>${propsFor(1).length < 2 ? "Añade al menos 2 pelis" : `Empezar a votar (${propsFor(1).length} pelis)`}</button>`
+      ? `<p class="muted small" style="text-align:center">Cuando estéis todos dentro, pasa a elegir las pelis.</p><button class="btn full" id="to-pick">Siguiente: elegir las pelis</button>`
       : isHost()
       ? `<p class="muted small" style="text-align:center">La primera tanda es igual para todos: 5 pelis de géneros distintos.</p><button class="btn full" id="start" ${S.busy ? "disabled" : ""}>${S.busy ? "Buscando pelis…" : "Empezar la tanda 1"}</button>`
-      : `<div class="panel row"><div class="spinner" style="width:28px;height:28px;border-width:3px"></div><p class="small">Esperando a que ${esc(h?.name ?? "el anfitrión")} empiece. ${store.get("tutDone", false) ? "" : "Mientras, puedes practicar los gestos."}</p></div>
+      : `<div class="panel row"><div class="spinner" style="width:28px;height:28px;border-width:3px"></div><p class="small">${isCustom() ? `${esc(h?.name ?? "El anfitrión")} está eligiendo las películas.` : `Esperando a que ${esc(h?.name ?? "el anfitrión")} empiece.`} ${store.get("tutDone", false) ? "" : "Mientras, puedes practicar los gestos."}</p></div>
          ${store.get("tutDone", false) ? "" : '<button class="btn ghost full" id="practice">Hacer el tutorial</button>'}`}
   </section>`;
 }
@@ -665,7 +679,9 @@ const bind = {
       catch { try { await navigator.clipboard.writeText(url); toast("Enlace copiado"); } catch { /* nada */ } }
     });
     on("start", "click", newRound);
-    if (isCustom()) bindSearch();
+    on("to-pick", "click", () => { S.hostStep = "pick"; render(); });
+    on("back-invite", "click", () => { S.hostStep = "invite"; render(); });
+    if (isCustom() && S.hostStep === "pick") bindSearch();
     on("practice", "click", () => { S.tut = { step: 0, wrong: null }; S.view = "tutorial"; render(); });
   },
   tutIntro() {
