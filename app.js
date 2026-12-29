@@ -510,8 +510,8 @@ function tutLikes() {
     <div class="demo" aria-hidden="true"><div class="dcard">
       <div class="dposter"><div class="serif">Marea alta</div></div>
       <div class="dtitle serif">Marea alta</div>
-      <div class="dl" style="top:226px">Dirige</div><span class="dchip" style="top:220px;left:74px">Lucía Prado</span>
-      <div class="dl" style="top:262px">Reparto</div><span class="dchip" style="top:256px;left:74px">Iván Sol</span><span class="dchip c2" style="top:256px;left:150px">Marta Ruiz</span>
+      <div class="dl" style="top:226px">Dirige</div><span class="dchip" style="top:220px;left:74px">${heart}Lucía Prado</span>
+      <div class="dl" style="top:262px">Reparto</div><span class="dchip" style="top:256px;left:74px">Iván Sol</span><span class="dchip c2" style="top:256px;left:150px">${heart}Marta Ruiz</span>
       <div class="dl" style="top:298px">Va de</div><span class="dchip c3" style="top:292px;left:74px">${heart}Aventura</span><span class="dchip" style="top:292px;left:162px">Mar</span>
       <span class="dfinger"></span>
     </div></div>
