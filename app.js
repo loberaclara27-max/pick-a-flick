@@ -133,14 +133,14 @@ function roundState(r) {
 }
 function route() {
   const s = S.session;
-  if (!s) return render();
+  if (!s) { if (!["tutIntro", "tutorial", "tutEnd", "tutLikes", "create", "notfound"].includes(S.view)) S.view = "home"; return render(); }
   if (!S.me) { S.view = "join"; return render(); }
-  const inTut = ["tutIntro", "tutorial", "tutEnd"].includes(S.view);
+  const inTut = ["tutIntro", "tutorial", "tutEnd", "tutLikes"].includes(S.view);
   if (s.status === "lobby") { if (!inTut) S.view = "lobby"; }
   else if (s.status === "done") S.view = "done";
   else if (s.status === "round") {
-    if (!store.get("tutDone", false) && !["tutIntro", "tutorial", "tutEnd"].includes(S.view)) S.view = "tutIntro";
-    else if (["tutIntro", "tutorial", "tutEnd"].includes(S.view)) { /* sigue en el tutorial */ }
+    if (!store.get("tutDone", false) && !["tutIntro", "tutorial", "tutEnd", "tutLikes"].includes(S.view)) S.view = "tutIntro";
+    else if (["tutIntro", "tutorial", "tutEnd", "tutLikes"].includes(S.view)) { /* sigue en el tutorial */ }
     else if (myVotes().length < roundCards().length) S.view = "swipe";
     else { const st = roundState(s.round); S.view = !st.allDone ? "waiting" : isCustom() ? "ranking" : st.showResult ? "result" : "summary"; }
   }
@@ -370,7 +370,7 @@ async function closeRound() {
 // ---------- Pantallas ----------
 function render() {
   const v = S.view;
-  const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, swipe, waiting, summary, result, ranking, done, notfound })[v]?.() ?? "";
+  const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, tutLikes, swipe, waiting, summary, result, ranking, done, notfound })[v]?.() ?? "";
   // No repintar si no ha cambiado nada, ni mientras alguien escribe en esta misma pantalla
   if (html === render.last && v === render.view) return;
   const ae = document.activeElement;
@@ -390,6 +390,7 @@ function home() {
     </div>
     <div class="grow"></div>
     <button class="btn full" id="go-create">Crear sesión</button>
+    <button class="btn link" id="go-practice" style="align-self:center">Practicar los gestos</button>
     <form class="row" id="go-join"><input type="text" id="joincode" placeholder="¿Tienes un código?" autocomplete="off" maxlength="6" style="text-transform:uppercase"><button class="btn ghost" style="flex:none">Entrar</button></form>
   </section>`;
 }
@@ -488,17 +489,35 @@ function tutorial() {
     <div class="row between"><div class="kicker">Práctica · ${S.tut.step + 1} de 5</div><button class="btn link small" id="tut-skip" style="height:36px">Saltar</button></div>
     <div class="progress">${TUT.map((_, i) => `<i class="${i < S.tut.step ? "on" : i === S.tut.step ? "cur" : ""}"></i>`).join("")}</div>
     <p class="small muted">Son pelis de prueba: no se guardan.</p>
-    <div class="stack" style="gap:4px"><h2 style="font-size:24px">${esc(st.prompt)}</h2>
-      <p class="small" style="font-weight:600;color:${S.tut.wrong ? "var(--red)" : m.c}">${S.tut.wrong ? `Eso era «${G[S.tut.wrong].label}». ` : ""}${esc(st.sub)}</p></div>
+    <div class="prompt stack" style="gap:6px"><h2 style="font-size:31px;line-height:1.1">${esc(st.prompt)}</h2>
+      <p style="font-size:16px;font-weight:700;color:${S.tut.wrong ? "var(--red)" : m.c}">${S.tut.wrong ? `Eso era «${G[S.tut.wrong].label}». ` : ""}${esc(st.sub)}</p></div>
     <div class="stage">
       <div class="hint" style="${HINTPOS[st.dir]};color:${m.c}"><div><span class="c">${ico(m.icon, 24, m.c)}</span>${esc(m.label)}</div></div>
       <div class="tcard" id="drag" style="background:${st.bg};${S.tut.wrong ? "animation:shake .4s 1" : `animation:n-${st.dir} 2.2s ease-in-out .6s infinite`}">
         <span class="tag-proof">De prueba</span>
-        <div class="serif" style="font-size:24px">${esc(st.t)}</div><div class="small" style="opacity:.85">${esc(st.m)}</div>
+        <div class="serif" style="font-size:17px;opacity:.9">${esc(st.t)}</div><div class="small" style="opacity:.75;font-size:12px">${esc(st.m)}</div>
         <div class="overlay" id="ov"></div>
       </div>
     </div>
     <p class="muted small" style="text-align:center">Al pasar el punto de no retorno, el móvil vibra (en Android) y ya puedes soltar.</p>
+  </section>`;
+}
+function tutLikes() {
+  const heart = ico("heart", 13, "#fff", "#fff");
+  return `<section class="screen">
+    <div class="kicker">Un truco más</div>
+    <h1 style="font-size:32px">Dale corazón a lo que te apetezca</h1>
+    <div class="demo" aria-hidden="true"><div class="dcard">
+      <div class="dposter"><div class="serif">Marea alta</div></div>
+      <div class="dtitle serif">Marea alta</div>
+      <div class="dl" style="top:226px">Dirige</div><span class="dchip" style="top:220px;left:74px">Lucía Prado</span>
+      <div class="dl" style="top:262px">Reparto</div><span class="dchip" style="top:256px;left:74px">Iván Sol</span><span class="dchip c2" style="top:256px;left:150px">Marta Ruiz</span>
+      <div class="dl" style="top:298px">Va de</div><span class="dchip c3" style="top:292px;left:74px">${heart}Aventura</span><span class="dchip" style="top:292px;left:162px">Mar</span>
+      <span class="dfinger"></span>
+    </div></div>
+    <p class="muted">Toca el director, un actor, un tema o la época para indicar qué te apetece ver hoy${isCustom() ? "." : ", aunque esa peli en concreto no te convenza. La app lo usa para afinar las siguientes."}</p>
+    <div class="grow"></div>
+    <button class="btn full" id="tut-done">${!S.session ? "Volver al inicio" : S.session.status === "round" ? "A por la tanda" : "Volver a la sala"}</button>
   </section>`;
 }
 function tutEnd() {
@@ -507,7 +526,7 @@ function tutEnd() {
     <p class="muted">Los 5 gestos, por si se te olvidan. También tienes botones debajo de cada peli.</p>
     <div class="legend">${["right", "upright", "upleft", "left", "down"].map((k) => `<div class="row"><span class="ic">${ico(G[k].icon, 22, G[k].c)}</span><div class="grow"><div style="font-weight:600">${G[k].label}</div><div class="muted small">${G[k].desc}</div></div><span style="font-size:20px;color:${G[k].c}" aria-hidden="true">${G[k].arrow}</span></div>`).join("")}</div>
     <div class="grow"></div>
-    <button class="btn full" id="tut-done">${S.session?.status === "round" ? "A por la tanda" : "Volver a la sala"}</button>
+    <button class="btn full" id="tut-next">Siguiente</button>
   </section>`;
 }
 
@@ -669,6 +688,7 @@ const bind = {
         if (S.view === "create") render();
       }
     });
+    on("go-practice", "click", () => { S.tut = { step: 0, wrong: null }; S.view = "tutorial"; render(); });
     on("go-join", "submit", (e) => { e.preventDefault(); const c = document.getElementById("joincode").value.trim().toUpperCase(); if (c) location.hash = c; });
   },
   create() {
@@ -716,7 +736,8 @@ const bind = {
       else { buzz(60); S.tut.wrong = dir; render(); }
     });
   },
-  tutEnd() { on("tut-done", "click", () => { S.view = "x"; route(); }); },
+  tutEnd() { on("tut-next", "click", () => { S.view = "tutLikes"; render(); }); },
+  tutLikes() { on("tut-done", "click", () => { S.view = "x"; route(); }); },
   swipe() {
     attachDrag(document.getElementById("drag"), (g) => vote(g));
     on("undo", "click", undo);
