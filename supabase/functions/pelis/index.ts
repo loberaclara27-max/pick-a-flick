@@ -207,6 +207,19 @@ Deno.serve(async (req) => {
       };
       return json({ movies: await round(p) });
     }
+    if (body.action === "search") {
+      const q = String(body.query ?? "").trim().slice(0, 80);
+      if (q.length < 2) return json({ results: [] });
+      const d = await tmdb("/search/movie", { query: q, language: "es-ES", region: "ES", include_adult: false });
+      const results = (d.results ?? []).filter((m: any) => m.poster_path).slice(0, 8)
+        .map((m: any) => ({ id: m.id, title: m.title, year: (m.release_date ?? "").slice(0, 4), poster: m.poster_path }));
+      return json({ results });
+    }
+    if (body.action === "cards") {
+      const ids = (body.ids ?? []).map(Number).filter(Boolean).slice(0, 12);
+      const providers = (body.providers ?? []).map(Number).filter(Boolean).slice(0, 12);
+      return json({ movies: await Promise.all(ids.map((id: number) => card(id, providers))) });
+    }
     return json({ error: "Acción desconocida" }, 400);
   } catch (e) {
     return json({ error: String((e as Error).message ?? e) }, 500);

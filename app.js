@@ -63,7 +63,8 @@ async function fn(body) {
 // ---------- Estado ----------
 const S = {
   view: "home", session: null, me: null, people: [], votes: [], likes: new Set(), busy: false,
-  tut: { step: 0, wrong: null, fly: null }, providers: null, form: { name: "", session: "Peli de esta noche", prov: new Set(store.get("prov", [])), kids: false },
+  tut: { step: 0, wrong: null, fly: null }, providers: null, form: { name: "", session: "Peli de esta noche", prov: new Set(store.get("prov", [])), kids: false, mode: "auto" },
+  props: [], search: { q: "", results: [], loading: false },
   channel: null, poll: null,
 };
 const isHost = () => !!S.me?.is_host;
@@ -71,6 +72,8 @@ const host = () => S.people.find((p) => p.is_host);
 const roundCards = (r = S.session?.round) => (S.session?.rounds?.[String(r)] ?? []);
 const myVotes = (r = S.session?.round) => S.votes.filter((v) => v.participant_id === S.me?.id && v.round === r);
 const votesOf = (pid, r) => S.votes.filter((v) => v.participant_id === pid && v.round === r);
+const isCustom = () => S.session?.mode === "custom";
+const propsFor = (r) => S.props.filter((p) => p.for_round === r);
 const closed = (r) => (S.session?.rounds?.closed ?? []).includes(r);
 
 // ---------- Datos de sesión ----------
@@ -87,14 +90,16 @@ async function loadSession(code) {
 async function refresh() {
   if (!S.session) return;
   const id = S.session.id;
-  const [s, p, v] = await Promise.all([
+  const [s, p, v, pr] = await Promise.all([
     sb.from("sessions").select("*").eq("id", id).single(),
     sb.from("participants").select("*").eq("session_id", id).order("joined_at"),
     sb.from("votes").select("participant_id,round,movie_id,gesture").eq("session_id", id),
+    sb.from("proposals").select("for_round,movie_id,card,participant_id").eq("session_id", id).order("created_at"),
   ]);
   if (s.data) S.session = s.data;
   if (p.data) S.people = p.data;
   if (v.data) S.votes = v.data;
+  if (pr.data) S.props = pr.data;
 }
 function subscribe() {
   if (S.channel) sb.removeChannel(S.channel);
@@ -105,6 +110,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "sessions", filter: `id=eq.${id}` }, later)
     .on("postgres_changes", { event: "*", schema: "public", table: "participants", filter: `session_id=eq.${id}` }, later)
     .on("postgres_changes", { event: "*", schema: "public", table: "votes", filter: `session_id=eq.${id}` }, later)
+    .on("postgres_changes", { event: "*", schema: "public", table: "proposals", filter: `session_id=eq.${id}` }, later)
     .subscribe();
   clearInterval(S.poll);
   S.poll = setInterval(async () => { if (document.visibilityState === "visible" && !dragging) { await refresh(); route(); } }, 10000);
@@ -136,7 +142,7 @@ function route() {
     if (!store.get("tutDone", false) && !["tutIntro", "tutorial", "tutEnd"].includes(S.view)) S.view = "tutIntro";
     else if (["tutIntro", "tutorial", "tutEnd"].includes(S.view)) { /* sigue en el tutorial */ }
     else if (myVotes().length < roundCards().length) S.view = "swipe";
-    else { const st = roundState(s.round); S.view = !st.allDone ? "waiting" : st.showResult ? "result" : "summary"; }
+    else { const st = roundState(s.round); S.view = !st.allDone ? "waiting" : isCustom() ? "ranking" : st.showResult ? "result" : "summary"; }
   }
   render();
 }
@@ -148,7 +154,7 @@ async function createSession() {
   S.busy = true; render();
   try {
     const code = code6();
-    const { data: s, error } = await sb.from("sessions").insert({ code, name: f.session.trim() || "Peli de esta noche", providers: [...f.prov], kids: f.kids }).select().single();
+    const { data: s, error } = await sb.from("sessions").insert({ code, name: f.session.trim() || "Peli de esta noche", providers: [...f.prov], kids: f.kids, mode: f.mode }).select().single();
     if (error) throw error;
     store.set("prov", [...f.prov]);
     await join(s, f.name, true);
@@ -193,6 +199,7 @@ async function newRound() {
   if (!isHost() || S.busy) return;
   S.busy = true; render();
   try {
+    if (isCustom()) { await newCustomRound(); S.busy = false; return route(); }
     const s = S.session, r = (s.round || 0) + 1;
     const p = r === 1 ? { exclude: S.people.flatMap((x) => x.seen ?? []) } : await prefs();
     const { movies } = await fn({ action: "round", round: r, providers: s.providers, kids: s.kids, ...p });
@@ -204,6 +211,116 @@ async function newRound() {
   } catch (e) { toast(e.message); }
   S.busy = false; route();
 }
+// ---------- Modo «Proponemos nosotros» ----------
+function winners(r) {
+  const st = roundState(r);
+  if (!st.allDone) return [];
+  const half = Math.ceil(st.voters.length / 2);
+  let w = st.scored.filter((x) => x.yes > 0 && x.yes >= half);
+  if (!w.length) w = st.scored.filter((x) => x.yes > 0).slice(0, 3);
+  if (!w.length) w = st.scored.slice(0, 3);
+  return w.slice(0, 6).map((x) => x.c);
+}
+function nextCards() {
+  const s = S.session, r = (s.round || 0) + 1;
+  const list = [...(r > 1 ? winners(s.round) : []), ...propsFor(r).map((p) => p.card)];
+  const seen = new Set();
+  return list.filter((c) => !seen.has(c.id) && seen.add(c.id));
+}
+async function newCustomRound() {
+  const s = S.session, r = (s.round || 0) + 1;
+  const cards = nextCards();
+  if (cards.length < 2) throw new Error("Hacen falta al menos 2 pelis para votar");
+  const rounds = { ...s.rounds, [r]: cards };
+  const { error } = await sb.from("sessions").update({ rounds, round: r, status: "round", winner: null }).eq("id", s.id);
+  if (error) throw error;
+  S.search = { q: "", results: [], loading: false };
+  await refresh();
+}
+async function addProposal(id, forRound) {
+  if (propsFor(forRound).some((p) => p.movie_id === id)) return;
+  S.busy = true;
+  try {
+    const { movies } = await fn({ action: "cards", ids: [id], providers: S.session.providers });
+    const card = movies?.[0];
+    if (!card) throw new Error("No encuentro esa peli");
+    const { error } = await sb.from("proposals").insert({ session_id: S.session.id, for_round: forRound, movie_id: card.id, card, participant_id: S.me.id });
+    if (error && !/duplicate/.test(error.message)) throw error;
+    await refresh(); toast(`«${card.title}» añadida`);
+  } catch (e) { toast(e.message); }
+  S.busy = false; route();
+}
+async function removeProposal(id, forRound) {
+  await sb.from("proposals").delete().match({ session_id: S.session.id, for_round: forRound, movie_id: id });
+  await refresh(); route();
+}
+let searchT;
+function runSearch(q, forRound) {
+  S.search.q = q;
+  clearTimeout(searchT);
+  searchT = setTimeout(async () => {
+    if (q.trim().length < 2) { S.search.results = []; paintResults(forRound); return; }
+    try { S.search.results = (await fn({ action: "search", query: q })).results ?? []; } catch { S.search.results = []; }
+    if (S.search.q === q) paintResults(forRound);
+  }, 350);
+}
+function searchResults(forRound) {
+  const taken = new Set(propsFor(forRound).map((p) => p.movie_id));
+  return S.search.results.map((m) => `<div class="hit">${m.poster ? `<img src="${IMG}w92${esc(m.poster)}" alt="">` : '<span class="noimg"></span>'}
+    <div class="grow"><div class="ht">${esc(m.title)}</div><div class="muted small">${esc(m.year)}</div></div>
+    ${taken.has(m.id) ? '<span class="pill" style="background:var(--chip)">Añadida</span>' : `<button class="btn ghost addbtn" data-add="${m.id}" data-for="${forRound}">Añadir</button>`}</div>`).join("");
+}
+function paintResults(forRound) {
+  const el = document.getElementById("results");
+  if (!el) return;
+  el.innerHTML = searchResults(forRound);
+  el.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; b.textContent = "…"; addProposal(Number(b.dataset.add), Number(b.dataset.for)); }));
+}
+function searchBox(forRound, placeholder) {
+  return `<div class="stack"><input type="text" id="q" placeholder="${esc(placeholder)}" value="${esc(S.search.q)}" autocomplete="off" enterkeyhint="search" data-for="${forRound}">
+    <div id="results" class="stack" style="gap:6px">${searchResults(forRound)}</div></div>`;
+}
+function propList(forRound, canRemoveAll) {
+  const list = propsFor(forRound);
+  if (!list.length) return "";
+  return `<div class="stack" style="gap:6px">${list.map((p) => { const who = S.people.find((x) => x.id === p.participant_id); const mine = p.participant_id === S.me.id;
+    return `<div class="hit">${p.card.poster ? `<img src="${IMG}w92${esc(p.card.poster)}" alt="">` : '<span class="noimg"></span>'}
+      <div class="grow"><div class="ht">${esc(p.card.title)}</div><div class="muted small">${esc([p.card.year, who ? "propuesta de " + who.name : ""].filter(Boolean).join(" · "))}</div></div>
+      ${canRemoveAll || mine ? `<button class="btn link small" data-del="${p.movie_id}" data-for="${forRound}" aria-label="Quitar ${esc(p.card.title)}">Quitar</button>` : ""}</div>`; }).join("")}</div>`;
+}
+function bindSearch() {
+  const q = document.getElementById("q");
+  if (q) {
+    q.addEventListener("input", () => runSearch(q.value, Number(q.dataset.for)));
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); q.blur(); } });
+  }
+  paintResults(q ? Number(q.dataset.for) : 1);
+  document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => removeProposal(Number(b.dataset.del), Number(b.dataset.for))));
+}
+function ranking() {
+  const r = S.session.round, st = roundState(r), win = new Set(winners(r).map((c) => c.id));
+  const next = nextCards();
+  const top = st.scored[0];
+  return `<section class="screen">
+    <div class="stack" style="gap:6px"><div class="kicker">Fin de la tanda ${r}</div><h2>Así ha quedado</h2>
+      <p class="muted small">Las marcadas pasan a la siguiente tanda: les ha dicho que sí al menos la mitad.</p></div>
+    <div class="panel stack" style="gap:4px">${st.scored.map(({ c, yes, vs }) => `<div class="hit">
+      ${c.poster ? `<img src="${IMG}w92${esc(c.poster)}" alt="">` : '<span class="noimg"></span>'}
+      <div class="grow"><div class="ht">${esc(c.title)}</div>
+        <div class="row" style="gap:4px;margin-top:3px">${vs.map((x) => x.g ? `<span title="${esc(x.p.name)}: ${G[x.g].label}">${ico(G[x.g].icon, 15, G[x.g].c)}</span>` : "").join("")}<span class="muted small" style="margin-left:4px">${yes} de ${vs.length}</span></div></div>
+      ${win.has(c.id) ? '<span class="pill" style="background:#E6F4EA;color:#2E7D4A">Pasa</span>' : ""}</div>`).join("")}</div>
+    <div class="stack"><label>Propuestas para la tanda ${r + 1}</label>
+      <p class="muted small">Cualquiera puede añadir una peli. Se votará junto a las que pasan.</p>
+      ${propList(r + 1, isHost())}
+      ${searchBox(r + 1, "Busca una peli para proponer…")}</div>
+    <div class="grow"></div>
+    ${isHost()
+      ? `<div class="stack"><button class="btn full" id="next" ${S.busy || next.length < 2 ? "disabled" : ""}>Votar la tanda ${r + 1} (${next.length} pelis)</button>
+         <button class="btn ghost full" id="approve">Quedarnos con «${esc(top.c.title)}»</button></div>`
+      : `<p class="muted" style="text-align:center">${esc(host()?.name ?? "El anfitrión")} decide si os quedáis con «${esc(top.c.title)}» o votáis otra tanda.</p>`}
+  </section>`;
+}
+
 async function vote(g) {
   const c = roundCards()[myVotes().length];
   if (!c) return;
@@ -233,7 +350,7 @@ async function closeRound() {
 // ---------- Pantallas ----------
 function render() {
   const v = S.view;
-  const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, swipe, waiting, summary, result, done, notfound })[v]?.() ?? "";
+  const html = ({ home, create, join: joinV, lobby, tutIntro, tutorial, tutEnd, swipe, waiting, summary, result, ranking, done, notfound })[v]?.() ?? "";
   // No repintar si no ha cambiado nada, ni mientras alguien escribe en esta misma pantalla
   if (html === render.last && v === render.view) return;
   const ae = document.activeElement;
@@ -262,13 +379,18 @@ function create() {
   return `<section class="screen">
     <div class="row between"><button class="btn link" id="back" style="padding:0">← Volver</button></div>
     <h2>Nueva sesión</h2>
+    <div class="stack"><label>¿Cómo elegimos?</label>
+      <div class="modes">
+        <button type="button" class="mode" data-mode="auto" aria-pressed="${f.mode === "auto"}"><b>La app propone</b><span>5 pelis por tanda que se afinan con vuestros gustos</span></button>
+        <button type="button" class="mode" data-mode="custom" aria-pressed="${f.mode === "custom"}"><b>Proponemos nosotros</b><span>El anfitrión busca las pelis y votáis entre ellas</span></button>
+      </div></div>
     <div class="stack"><label for="f-name">Tu nombre</label><input type="text" id="f-name" value="${esc(f.name || store.get("name", ""))}" maxlength="40" autocomplete="given-name"></div>
     <div class="stack"><label for="f-session">Nombre de la sesión</label><input type="text" id="f-session" value="${esc(f.session)}" maxlength="60"></div>
     <div class="stack"><label>¿Qué plataformas tenéis?</label>
       <div class="chips">${prov.length ? prov.map((p) => `<button type="button" class="chip" data-prov="${p.id}" aria-pressed="${f.prov.has(p.id)}">${esc(p.name)}</button>`).join("") : `<span class="muted small">Cargando plataformas…</span>`}</div>
-      <p class="muted small">Solo saldrán pelis incluidas en estas plataformas en España.</p></div>
-    <div class="stack"><label>¿Quién va a verla?</label>
-      <div class="seg"><button type="button" class="chip" data-kids="0" aria-pressed="${!f.kids}">Todos +13</button><button type="button" class="chip" data-kids="1" aria-pressed="${f.kids}">Hay menores de 13</button></div></div>
+      <p class="muted small">${f.mode === "custom" ? "Para enseñaros en cuál está cada peli." : "Solo saldrán pelis incluidas en estas plataformas en España."}</p></div>
+    ${f.mode === "custom" ? "" : `<div class="stack"><label>¿Quién va a verla?</label>
+      <div class="seg"><button type="button" class="chip" data-kids="0" aria-pressed="${!f.kids}">Todos +13</button><button type="button" class="chip" data-kids="1" aria-pressed="${f.kids}">Hay menores de 13</button></div></div>`}
     <div class="grow"></div>
     <button class="btn full" id="do-create" ${S.busy ? "disabled" : ""}>${S.busy ? "Creando…" : "Crear sesión"}</button>
   </section>`;
@@ -295,8 +417,13 @@ function lobby() {
       <p class="muted small">Entran con el enlace y su nombre. Sin registrarse.</p></div>
     <div class="stack"><label>Ya estáis dentro (${S.people.length})</label>
       ${S.people.map((p, i) => `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}${p.id === S.me.id ? " (tú)" : ""}</div><span class="muted small">${p.is_host ? "Anfitrión" : ""}</span></div>`).join("")}</div>
+    ${isCustom() ? (isHost()
+      ? `<div class="stack"><label>Las pelis que vais a votar (${propsFor(1).length})</label>${propList(1, true)}${searchBox(1, "Busca una peli para añadir…")}</div>`
+      : `<div class="stack"><label>${esc(h?.name ?? "El anfitrión")} está eligiendo pelis (${propsFor(1).length})</label>${propList(1, false)}</div>`) : ""}
     <div class="grow"></div>
-    ${isHost()
+    ${isHost() && isCustom()
+      ? `<button class="btn full" id="start" ${S.busy || propsFor(1).length < 2 ? "disabled" : ""}>${propsFor(1).length < 2 ? "Añade al menos 2 pelis" : `Empezar a votar (${propsFor(1).length} pelis)`}</button>`
+      : isHost()
       ? `<p class="muted small" style="text-align:center">La primera tanda es igual para todos: 5 pelis de géneros distintos.</p><button class="btn full" id="start" ${S.busy ? "disabled" : ""}>${S.busy ? "Buscando pelis…" : "Empezar la tanda 1"}</button>`
       : `<div class="panel row"><div class="spinner" style="width:28px;height:28px;border-width:3px"></div><p class="small">Esperando a que ${esc(h?.name ?? "el anfitrión")} empiece. ${store.get("tutDone", false) ? "" : "Mientras, puedes practicar los gestos."}</p></div>
          ${store.get("tutDone", false) ? "" : '<button class="btn ghost full" id="practice">Hacer el tutorial</button>'}`}
@@ -371,8 +498,8 @@ function swipe() {
   const rating = c.imdb ? `<b>★ ${esc(c.imdb)}</b> IMDb` : c.tmdbRating ? `<b>★ ${esc(c.tmdbRating)}</b> TMDB` : "";
   const meta = [rating, c.year, c.runtime ? c.runtime + " min" : ""].filter(Boolean).join(" · ");
   return `<section class="screen" style="gap:12px">
-    <div class="row between"><div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 ? " · afinada" : ""}</div>
-      <div class="progress">${cards.map((_, k) => `<i class="${k < i ? "on" : k === i ? "cur" : ""}"></i>`).join("")}</div></div>
+    <div class="row between"><div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 && !isCustom() ? " · afinada" : ""}</div>
+      ${cards.length > 8 ? `<span class="small muted" style="font-weight:600">${i + 1} de ${cards.length}</span>` : `<div class="progress">${cards.map((_, k) => `<i class="${k < i ? "on" : k === i ? "cur" : ""}"></i>`).join("")}</div>`}</div>
     <div class="deck"><article class="card" id="drag">
       ${c.poster ? `<img class="glow" src="${IMG}w185${esc(c.poster)}" alt="">` : ""}
       <div class="poster">${c.poster ? `<img src="${IMG}w500${esc(c.poster)}" alt="Póster de ${esc(c.title)}" draggable="false">` : ""}
@@ -517,6 +644,7 @@ const bind = {
     on("f-session", "input", (e) => (S.form.session = e.target.value));
     if (!S.form.name) S.form.name = store.get("name", "");
     document.querySelectorAll("[data-prov]").forEach((b) => b.addEventListener("click", () => { const id = Number(b.dataset.prov); S.form.prov.has(id) ? S.form.prov.delete(id) : S.form.prov.add(id); b.setAttribute("aria-pressed", S.form.prov.has(id)); }));
+    document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { S.form.mode = b.dataset.mode; render(); }));
     document.querySelectorAll("[data-kids]").forEach((b) => b.addEventListener("click", () => { S.form.kids = b.dataset.kids === "1"; document.querySelectorAll("[data-kids]").forEach((x) => x.setAttribute("aria-pressed", (x.dataset.kids === "1") === S.form.kids)); }));
     on("do-create", "click", createSession);
   },
@@ -537,6 +665,7 @@ const bind = {
       catch { try { await navigator.clipboard.writeText(url); toast("Enlace copiado"); } catch { /* nada */ } }
     });
     on("start", "click", newRound);
+    if (isCustom()) bindSearch();
     on("practice", "click", () => { S.tut = { step: 0, wrong: null }; S.view = "tutorial"; render(); });
   },
   tutIntro() {
@@ -560,6 +689,7 @@ const bind = {
   },
   waiting() { on("close-round", "click", closeRound); },
   summary() { on("next", "click", newRound); },
+  ranking() { on("next", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).scored[0].c)); bindSearch(); },
   result() { on("retry", "click", newRound); on("approve", "click", () => approve(roundState(S.session.round).top.c)); },
   done() { on("again", "click", () => { location.hash = ""; S.session = null; S.me = null; S.view = "home"; if (S.channel) sb.removeChannel(S.channel); clearInterval(S.poll); render(); }); },
   notfound() { on("home", "click", () => { location.hash = ""; S.view = "home"; render(); }); },
