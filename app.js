@@ -105,7 +105,7 @@ function subscribe() {
   if (S.channel) sb.removeChannel(S.channel);
   const id = S.session.id;
   let t;
-  const later = () => { clearTimeout(t); t = setTimeout(async () => { if (dragging) return later(); await refresh(); route(); }, 150); };
+  const later = () => { clearTimeout(t); t = setTimeout(async () => { if (dragging) return later(); await S.pending; await refresh(); route(); }, 150); };
   S.channel = sb.channel("s-" + id)
     .on("postgres_changes", { event: "*", schema: "public", table: "sessions", filter: `id=eq.${id}` }, later)
     .on("postgres_changes", { event: "*", schema: "public", table: "participants", filter: `session_id=eq.${id}` }, later)
@@ -370,8 +370,19 @@ async function vote(g) {
   S.votes.push({ participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g });
   const hist = store.get("history", {}); hist[c.id] = g; store.set("history", hist);
   route();
-  const { error } = await sb.from("votes").upsert({ session_id: S.session.id, participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g });
-  if (error) toast("No se guardó el voto, reintenta");
+  const row = { session_id: S.session.id, participant_id: S.me.id, round: S.session.round, movie_id: c.id, gesture: g };
+  S.pending = (S.pending ?? Promise.resolve()).then(() => sb.from("votes").upsert(row)).then(({ error } = {}) => { if (error) toast("No se guardó el voto, reintenta"); });
+  await S.pending;
+}
+async function changeVote(movieId, g) {
+  const r = S.session.round;
+  const v = S.votes.find((x) => x.participant_id === S.me.id && x.round === r && x.movie_id === movieId);
+  if (v) v.gesture = g;
+  const hist = store.get("history", {}); hist[movieId] = g; store.set("history", hist);
+  render();
+  const row = { session_id: S.session.id, participant_id: S.me.id, round: r, movie_id: movieId, gesture: g };
+  S.pending = (S.pending ?? Promise.resolve()).then(() => sb.from("votes").upsert(row)).then(({ error } = {}) => { if (error) toast("No se guardó el cambio"); });
+  await S.pending;
 }
 async function undo() {
   const r = S.session.round, n = myVotes(r).length;
@@ -380,7 +391,8 @@ async function undo() {
   S.votes = S.votes.filter((v) => !(v.participant_id === S.me.id && v.round === r && v.movie_id === c.id));
   const hist = store.get("history", {}); delete hist[c.id]; store.set("history", hist);
   S.view = "swipe"; render();
-  const { error } = await sb.from("votes").delete().match({ participant_id: S.me.id, round: r, movie_id: c.id });
+  S.pending = (S.pending ?? Promise.resolve()).then(() => sb.from("votes").delete().match({ participant_id: S.me.id, round: r, movie_id: c.id }));
+  const { error } = (await S.pending) ?? {};
   if (error) toast("No se pudo deshacer, reintenta");
   toast(`Deshecho: «${c.title}»`);
 }
@@ -410,6 +422,7 @@ function render() {
   const ae = document.activeElement;
   if (v === render.view && ae && ae.tagName === "INPUT" && $app.contains(ae)) return;
   render.last = html; render.view = v;
+  document.body.dataset.view = v;
   $app.innerHTML = html;
   bind[v]?.();
 }
@@ -583,7 +596,7 @@ function swipe() {
   const chip = (t) => `<button type="button" class="tag ${S.likes.has(t.key) ? "on" : ""}" data-like="${esc(t.key)}" aria-pressed="${S.likes.has(t.key)}">${S.likes.has(t.key) ? ico("heart", 13, "#fff", "#fff") : ""}${esc(t.label)}</button>`;
   const rating = c.imdb ? `<b>★ ${esc(c.imdb)}</b> IMDb` : c.tmdbRating ? `<b>★ ${esc(c.tmdbRating)}</b> TMDB` : "";
   const meta = [rating, c.year, c.runtime ? c.runtime + " min" : ""].filter(Boolean).join(" · ");
-  return `<section class="screen" style="gap:12px">
+  return `<section class="screen swipe" style="gap:10px">
     <div class="row between"><div class="row" style="gap:6px">${i > 0 ? `<button class="undo" id="undo" aria-label="Deshacer el último gesto">↶ Deshacer</button>` : ""}<div class="kicker" style="color:var(--ink)">Tanda ${r}${r > 1 && !isCustom() ? " · afinada" : ""}</div></div>
       ${cards.length > 8 ? `<span class="small muted" style="font-weight:600">${i + 1} de ${cards.length}</span>` : `<div class="progress">${cards.map((_, k) => `<i class="${k < i ? "on" : k === i ? "cur" : ""}"></i>`).join("")}</div>`}</div>
     <div class="deck"><article class="card" id="drag">
@@ -602,12 +615,15 @@ function swipe() {
 }
 function waiting() {
   const r = S.session.round, n = roundCards().length;
-  return `<section class="screen center">
-    <div class="spinner"></div>
-    <h2>Has terminado la tanda ${r}</h2>
-    <p class="muted">Esperando a que terminen los demás…</p>
+  return `<section class="screen">
+    <div class="spinner" style="align-self:center"></div>
+    <h2 style="text-align:center">Has terminado la tanda ${r}</h2>
+    <p class="muted" style="text-align:center">Esperando a que terminen los demás…</p>
     <div class="panel stack" style="width:100%;text-align:left">${S.people.map((p, i) => { const k = votesOf(p.id, r).length; return `<div class="person">${avatar(p.name, i)}<div class="grow">${esc(p.name)}</div><span class="small" style="font-weight:600;color:${k >= n ? "var(--green)" : "var(--muted)"}">${k >= n ? "Terminado" : `Votando · ${k} de ${n}`}</span></div>`; }).join("")}</div>
-    <button class="btn ghost" id="undo">↶ Deshacer mi último gesto</button>
+    <div class="stack" style="width:100%;text-align:left"><label>Revisa tu votación</label>
+      <p class="muted small">Puedes cambiar cualquier voto hasta que terminen todos.</p>
+      <div class="panel stack" style="gap:10px">${roundCards().map((c) => { const mine = myVotes().find((v) => v.movie_id === c.id)?.gesture;
+        return `<div class="rv"><div class="ht">${esc(c.title)}</div><div class="rvb">${BTN_ORDER.map((k) => `<button class="mini ${mine === k ? "on" : ""}" data-cv="${c.id}" data-g="${k}" aria-label="${G[k].label}" aria-pressed="${mine === k}" style="${mine === k ? `background:${G[k].soft};border-color:${G[k].c}` : ""}">${ico(G[k].icon, 18, G[k].c)}</button>`).join("")}</div></div>`; }).join("")}</div></div>
     ${isHost() ? '<button class="btn link" id="close-round">Seguir sin esperar a los que faltan</button>' : ""}
   </section>`;
 }
@@ -797,7 +813,7 @@ const bind = {
     document.querySelectorAll("[data-vote]").forEach((b) => b.addEventListener("click", () => vote(b.dataset.vote)));
     document.querySelectorAll("[data-like]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); toggleLike(b.dataset.like); }));
   },
-  waiting() { on("close-round", "click", closeRound); on("undo", "click", undo); },
+  waiting() { on("close-round", "click", closeRound); document.querySelectorAll("[data-cv]").forEach((b) => b.addEventListener("click", () => changeVote(Number(b.dataset.cv), b.dataset.g))); },
   summary() { on("next", "click", newRound); },
   ranking() {
     document.querySelectorAll("[data-sug]").forEach((b) => b.addEventListener("click", () => { const v = S.sug[S.session.id + ":" + S.session.round]; const c = Array.isArray(v) ? v[Number(b.dataset.sug)] : null; if (c) { b.disabled = true; b.textContent = "…"; addCard(c, S.session.round + 1); } }));

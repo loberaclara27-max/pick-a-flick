@@ -140,3 +140,26 @@ input[type=text]:focus{outline:none;border-color:var(--violet)}
 .hit.warn img,.hit.warn .ht{opacity:.45;filter:grayscale(1)}
 .hit.warn .ht{color:var(--muted)}
 .wtxt{font-size:12px;font-weight:600;color:#A0522D;margin-top:2px}
+
+/* ---------- Pantalla de votar a medida del móvil ---------- */
+body[data-view=swipe] .tmdb-credit,body[data-view=tutorial] .tmdb-credit{display:none}
+.screen.swipe{height:100dvh;min-height:0;overflow:hidden;padding-top:calc(14px + env(safe-area-inset-top));padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.screen.swipe .deck{min-height:0}
+.screen.swipe .card{min-height:0;padding:12px 12px 14px}
+.screen.swipe .poster{width:auto;height:clamp(130px,33dvh,300px);aspect-ratio:2/3}
+.screen.swipe .gestures{flex:none}
+.undo{min-height:40px}
+@media (max-height:760px){
+  .screen.swipe .syn{display:none}
+  .screen.swipe .card h2{font-size:21px;margin-top:8px}
+  .screen.swipe .tag{min-height:28px;font-size:12px;padding:0 9px}
+  .screen.swipe .tl{padding-top:7px}
+  .screen.swipe .tagrows{gap:4px;margin-top:6px}
+  .g span.c{width:44px;height:44px}.g.big span.c{width:50px;height:50px}
+}
+@media (max-height:640px){.screen.swipe .poster{height:clamp(110px,26dvh,200px)}.screen.swipe .tagrow:nth-child(n+4){display:none}}
+.stage{min-height:260px}
+/* Revisar votación */
+.rv{display:flex;flex-direction:column;gap:6px}
+.rvb{display:flex;gap:6px}
+.mini{width:44px;height:40px;border-radius:12px;border:1.5px solid var(--line);background:#fff;display:flex;align-items:center;justify-content:center;padding:0}
