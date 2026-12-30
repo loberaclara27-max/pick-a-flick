@@ -93,12 +93,12 @@ async function draw(cv, m) {
   }
   cv.width = W; cv.height = H; ctx.drawImage(img, 0, 0, W, H);
   const f = (s) => `${s}px Anton, Impact, sans-serif`;
-  const zh = Math.round(H * ZONE);
+  const zh = Math.round(Math.min(H * ZONE, W * 0.2)); // en fotos verticales la zona no crece con el alto
   const put = (text, bottom) => {
     const zy = bottom ? H - zh - 14 : 14;
     if (m.edit) guide(ctx, 14, zy, W - 28, zh, text ? "" : bottom ? "Texto 2" : "Texto 1");
     if (!text) return;
-    const t = fit(ctx, text.toUpperCase(), W, zh * 0.94, 92, f, 1.18), h = t.size * 1.18;
+    const t = fit(ctx, text.toUpperCase(), W, zh * 0.94, 84, f, 1.18), h = t.size * 1.18;
     ctx.font = f(t.size); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     ctx.lineWidth = t.size * 0.17; ctx.strokeStyle = "#000"; ctx.fillStyle = "#fff";
     const y0 = bottom ? zy + zh - t.lines.length * h : zy + t.size * 0.1;
@@ -216,12 +216,12 @@ function write(g) {
   const cur = () => ({ edit: true, url: m.url, band: m.band, top: draft.top, bottom: draft.bottom });
   show("wr" + S.game + "." + S.round + m.url, `${head(label)}<div class="photo"><canvas role="img" aria-label="Tu foto con el texto que escribes"></canvas></div>
     <form class="stack">${m.band
-      ? '<div><label for="top">Tu texto, en la franja blanca<span class="cnt" id="c-top"></span></label><textarea id="top" rows="2" maxlength="120"></textarea></div>'
-      : '<div><label for="top">Texto 1, arriba<span class="cnt" id="c-top"></span></label><input id="top" type="text" maxlength="120" autocomplete="off"></div><div><label for="bottom">Texto 2, abajo<span class="cnt" id="c-bottom"></span></label><input id="bottom" type="text" maxlength="120" autocomplete="off"></div>'}
+      ? '<div><label for="top">Tu texto, en la franja blanca<span class="cnt" id="c-top"></span></label><textarea id="top" rows="1" maxlength="120"></textarea></div>'
+      : '<div><label for="top">Texto 1, arriba<span class="cnt" id="c-top"></span></label><textarea id="top" rows="1" maxlength="120"></textarea></div><div><label for="bottom">Texto 2, abajo<span class="cnt" id="c-bottom"></span></label><textarea id="bottom" rows="1" maxlength="120"></textarea></div>'}
     <button class="btn">Enviar mi meme</button></form><button class="plain" id="rr" ${m.rerolls ? "" : "disabled"}>${m.rerolls ? `Cambiar de foto (${m.rerolls === 1 ? "queda 1" : "quedan 2"})` : "Ya no te quedan cambios de foto"}</button>`,
     () => {
       const cv = $("canvas"); paint(cv, cur());
-      for (const k of ["top", "bottom"]) { const i = $("#" + k); if (i) { const n = () => { $("#c-" + k).textContent = `${i.value.length}/120`; }; i.value = draft[k]; n(); i.oninput = () => { draft[k] = i.value; n(); paint(cv, cur()); }; } }
+      for (const k of ["top", "bottom"]) { const i = $("#" + k); if (i) { const n = () => { $("#c-" + k).textContent = `${i.value.length}/120`; i.style.height = "auto"; i.style.height = i.scrollHeight + 4 + "px"; }; i.value = draft[k]; n(); i.oninput = () => { draft[k] = i.value; n(); paint(cv, cur()); }; } }
       if (m.band) draft.bottom = "";
       $("form").onsubmit = (e) => { e.preventDefault(); if (!(draft.top + draft.bottom).trim()) return toast("Escribe algo antes de enviarlo."); send(); };
       $("#rr").onclick = () => act("meme_reroll", {});
@@ -229,7 +229,7 @@ function write(g) {
 }
 async function send() {
   const id = draft.id; if (sent === id) return; sent = id;
-  try { await rpc("meme_save", { p_token: token, p_entry: id, p_top: draft.top, p_bottom: draft.bottom }); }
+  try { await rpc("meme_save", { p_token: token, p_entry: id, p_top: draft.top.trim(), p_bottom: draft.bottom.trim() }); }
   catch (e) { sent = ""; toast(e.message); }
   poll();
 }
