@@ -1,0 +1,73 @@
+/* Álbum de fotos de casa: cartulina amarilla, fotos con cantoneras y etiquetas de rotuladora */
+:root{--page:#F4B62E;--ink:#1D1A16;--red:#C4212B;--blue:#1C4C9C;--paper:#fff;--soft:#FBE3A6;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;min-height:100%;background:var(--page);color:var(--ink);font:17px/1.45 Archivo,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{overflow-x:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+p,h1,h2{margin:0}
+#app{max-width:520px;margin:0 auto;min-height:100dvh;padding:calc(20px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px}
+.wait{margin:auto}
+/* etiqueta de rotuladora */
+.tape,h1 span,.btn{font-family:"Martian Mono",ui-monospace,monospace;font-weight:700;text-transform:uppercase;color:#fff;background:var(--red);text-shadow:0 1px 0 rgba(0,0,0,.35),0 0 1px #fff}
+.tape{display:inline-block;padding:5px 10px;font-size:13px;border-radius:2px}
+.tape.blue{background:var(--blue)} .tape.black{background:var(--ink)}
+h1{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+h1 span{font-size:clamp(23px,7.4vw,36px);line-height:1;padding:10px 12px;border-radius:3px}
+h1 span:nth-child(2){margin-left:22px;background:var(--blue)}
+h2{font-size:25px;line-height:1.15;font-weight:700;text-wrap:balance}
+.btn{min-height:56px;border:0;border-radius:4px;padding:10px 18px;font-size:15px;width:100%;box-shadow:0 3px 0 rgba(0,0,0,.28)}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.28)}
+.btn.blue{background:var(--blue)} .btn.black{background:var(--ink)}
+.btn:disabled{opacity:.5}
+.plain{background:none;border:0;min-height:44px;padding:0 6px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+label,.lab{font-weight:600;font-size:15px;display:block;margin-bottom:6px}
+input[type=text],textarea{width:100%;background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:12px;font-size:17px;resize:none}
+.code{font-family:"Martian Mono",monospace;text-transform:uppercase;letter-spacing:.12em}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.stack{display:flex;flex-direction:column;gap:12px}
+.push{margin-top:auto}
+.seg{display:flex;border:2px solid var(--ink);border-radius:4px;overflow:hidden;background:var(--paper)}
+.seg button{flex:1;min-height:46px;border:0;background:none;font-weight:600}
+.seg button+button{border-left:2px solid var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+/* foto pegada con cantoneras */
+.photo{position:relative;align-self:center;max-width:100%;padding:8px;background:var(--paper);box-shadow:0 2px 6px rgba(60,35,0,.35)}
+.photo canvas{display:block;max-width:100%;max-height:52dvh}
+.photo::before,.photo::after{content:"";position:absolute;width:26px;height:26px;background:var(--ink)}
+.photo::before{left:-5px;top:-5px;clip-path:polygon(0 0,100% 0,0 100%)}
+.photo::after{right:-5px;bottom:-5px;clip-path:polygon(100% 0,100% 100%,0 100%)}
+.time{font-family:"Martian Mono",monospace;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+.time.low{color:var(--red)}
+.names{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
+.names li{background:var(--paper);border-radius:3px;padding:7px 11px;font-weight:600}
+.names li.off{opacity:.5}
+.names li.ok{background:var(--ink);color:#fff}
+.votes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.votes button{background:var(--paper);border:2px solid var(--ink);border-radius:4px;min-height:86px;font-weight:600;font-size:14px;line-height:1.2;padding:8px 4px}
+.votes b{display:block;font-size:32px;line-height:1.2}
+.votes button[aria-pressed=true]{background:var(--ink);color:#fff}
+.rank{list-style:none;margin:0;padding:0;background:var(--paper);border-radius:4px}
+.rank li{display:flex;gap:12px;padding:11px 14px;font-weight:600}
+.rank li+li{border-top:1px solid #e4dccb}
+.rank .p{margin-left:auto;font-variant-numeric:tabular-nums}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;gap:8px;text-align:center;font-weight:700}
+.podium div div{color:#fff;font-family:"Martian Mono",monospace;padding-top:12px;font-size:24px;border-radius:4px 4px 0 0;background:var(--blue)}
+.podium .p1 div{height:130px;background:var(--red)} .podium .p2 div{height:92px} .podium .p3 div{height:64px}
+.podium small{display:block;font-weight:400}
+.gal{display:flex;flex-direction:column;gap:30px}
+.gal figure{margin:0;display:flex;flex-direction:column;gap:10px;align-items:center}
+.gal figcaption{display:flex;justify-content:space-between;align-items:center;width:100%;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cell{background:var(--paper);padding:5px;display:flex;flex-direction:column}
+.cell img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cell .acts{display:flex}
+.cell button{flex:1;min-height:44px;border:0;background:none;font-size:13px;font-weight:600;padding:0}
+.cell button[aria-pressed=true]{background:var(--ink);color:#fff}
+.note{font-size:15px}
+#toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-20px);background:var(--ink);color:#fff;padding:12px 16px;border-radius:4px;opacity:0;pointer-events:none;transition:.2s;max-width:88vw;width:max-content;z-index:9}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
