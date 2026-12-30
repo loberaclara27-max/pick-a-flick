@@ -181,11 +181,18 @@ function render() {
   } else if (S.phase === "write") write(g);
   else if (S.phase === "vote") vote();
   else if (S.phase === "results") {
+    const ms = S.memes, best = ms.filter((m) => m.points === ms[0].points), pos = (list, k, v) => 1 + list.filter((x) => x[k] > v).length;
     show("res" + g, `<div class="bar"><span class="tape">Ronda ${S.round} de ${S.rounds}</span></div>
-      ${S.memes[0] ? `<h2>El meme de la ronda es de ${esc(S.memes[0].author)}</h2><div class="photo"><canvas role="img" aria-label="${alt(S.memes[0])}"></canvas></div>` : "<h2>Nadie ha escrito nada. Qué vergüenza de verdad.</h2>"}
-      <ol class="rank" id="rk"></ol>${leadBtn(S.round < S.rounds ? "Siguiente ronda" : "Ver el podio")}`,
-      () => { if (S.memes[0]) paint($("canvas"), S.memes[0]); });
-    put("#rk", ranking().map((p, i) => `<li><span>${i + 1}</span><span>${esc(p.name)}</span><span class="p">${p.score}</span></li>`).join(""));
+      <h2>${!ms.length ? "Nadie ha escrito nada. Qué vergüenza de verdad." : best.length > 1 ? "Empate en el mejor meme de la ronda" : `El meme de la ronda es de ${esc(ms[0].author)}`}</h2>
+      ${ms.length ? `<p class="note">Toca un meme para verlo en grande.</p><ol class="round">${ms.map((m) => `<li><button class="photo" aria-expanded="false"><canvas role="img" aria-label="${alt(m)}"></canvas></button>
+        <div><span class="tape ${pos(ms, "points", m.points) === 1 ? "" : "blue"}">${pos(ms, "points", m.points)}.º</span><b>${esc(m.author)}</b><span>${m.points} puntos</span></div></li>`).join("")}</ol>` : ""}
+      <h2>Clasificación general</h2><ol class="rank" id="rk"></ol>${leadBtn(S.round < S.rounds ? "Siguiente ronda" : "Ver el podio")}`,
+      () => document.querySelectorAll(".round li").forEach((li, n) => {
+        paint($("canvas", li), ms[n]);
+        const b = $("button", li); b.onclick = () => b.setAttribute("aria-expanded", String(li.classList.toggle("big")));
+      }));
+    const rk = ranking();
+    put("#rk", rk.map((p) => `<li><span>${pos(rk, "score", p.score)}</span><span>${esc(p.name)}</span><span class="p">${p.score}</span></li>`).join(""));
   } else if (S.phase === "final") {
     const r = ranking(), win = r.filter((p) => p.score === r[0].score).map((p) => p.name), pod = [[r[1], 2], [r[0], 1], [r[2], 3]];
     show("fin" + g, `${TITLE}<h2>${win.length > 1 ? `Empate entre ${esc(win.slice(0, -1).join(", "))} y ${esc(win.at(-1))}` : `Gana ${esc(win[0])}`}</h2>
