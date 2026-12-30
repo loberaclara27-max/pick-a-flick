@@ -58,9 +58,23 @@ function fit(ctx, text, W, maxH, start, font, lh) {
   let size = start, lines;
   for (;;) {
     ctx.font = font(size); lines = wrap(ctx, text, W * 0.92);
-    if (lines.length * size * lh <= maxH || size < W * 0.035) return { size, lines };
-    size *= 0.92;
+    if (lines.length * size * lh <= maxH || size < 12) return { size, lines };
+    size *= 0.95;
   }
+}
+// Zona fija para el texto: si escriben más, encoge la letra, nunca crece la zona
+const ZONE = 0.22, BAND = 0.25;
+function guide(ctx, x, y, w, h, label, dark) {
+  ctx.save();
+  if (label && !dark) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(x, y, w, h); }
+  ctx.setLineDash([18, 12]); ctx.lineWidth = 4;
+  if (!dark) { ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.strokeRect(x, y, w, h); ctx.lineDashOffset = 15; }
+  ctx.strokeStyle = dark ? "#8a8378" : "#fff"; ctx.strokeRect(x, y, w, h);
+  if (label) {
+    ctx.fillStyle = dark ? "#6b655b" : "#fff"; ctx.font = `700 ${Math.min(52, h * 0.45)}px Archivo, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, x + w / 2, y + h / 2);
+  }
+  ctx.restore();
 }
 async function draw(cv, m) {
   const tag = (cv._n = (cv._n || 0) + 1);
@@ -68,22 +82,26 @@ async function draw(cv, m) {
   if (tag !== cv._n) return;
   const W = 900, H = Math.round(W * img.naturalHeight / img.naturalWidth), ctx = cv.getContext("2d");
   if (m.band) {
-    const text = [m.top, m.bottom].filter(Boolean).join("\n") || " ", f = (s) => `700 ${s}px Archivo, sans-serif`;
-    const t = fit(ctx, text, W, W * 0.6, 58, f, 1.2), bh = Math.round(t.lines.length * t.size * 1.2 + 44);
+    const text = [m.top, m.bottom].filter(Boolean).join("\n"), f = (s) => `700 ${s}px Archivo, sans-serif`;
+    const bh = Math.round(W * BAND), t = fit(ctx, text, W, bh - 40, 62, f, 1.2), y0 = (bh - t.lines.length * t.size * 1.2) / 2;
     cv.width = W; cv.height = H + bh;
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, cv.height); ctx.drawImage(img, 0, bh, W, H);
     ctx.fillStyle = "#111"; ctx.font = f(t.size); ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    t.lines.forEach((l, i) => ctx.fillText(l, W * 0.04, 22 + t.size * 1.2 * (i + 0.5)));
+    t.lines.forEach((l, i) => ctx.fillText(l, W * 0.04, y0 + t.size * 1.2 * (i + 0.5)));
+    if (m.edit) guide(ctx, 12, 12, W - 24, bh - 24, text ? "" : "Tu texto sale aquí", true);
     return;
   }
   cv.width = W; cv.height = H; ctx.drawImage(img, 0, 0, W, H);
   const f = (s) => `${s}px Anton, Impact, sans-serif`;
+  const zh = Math.round(H * ZONE);
   const put = (text, bottom) => {
+    const zy = bottom ? H - zh - 14 : 14;
+    if (m.edit) guide(ctx, 14, zy, W - 28, zh, text ? "" : bottom ? "Texto 2" : "Texto 1");
     if (!text) return;
-    const t = fit(ctx, text.toUpperCase(), W, H * 0.36, 92, f, 1.18), h = t.size * 1.18;
+    const t = fit(ctx, text.toUpperCase(), W, zh * 0.94, 92, f, 1.18), h = t.size * 1.18;
     ctx.font = f(t.size); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     ctx.lineWidth = t.size * 0.17; ctx.strokeStyle = "#000"; ctx.fillStyle = "#fff";
-    const y0 = bottom ? H - 16 - t.lines.length * h : Math.round(t.size * 0.24);
+    const y0 = bottom ? zy + zh - t.lines.length * h : zy + t.size * 0.1;
     t.lines.forEach((l, i) => { const y = y0 + h * (i + 0.5); ctx.strokeText(l, W / 2, y); ctx.fillText(l, W / 2, y); });
   };
   put(m.top, false); put(m.bottom, true);
@@ -188,15 +206,15 @@ function write(g) {
     return put("#ps", names(true));
   }
   if (draft.id !== m.id) draft = { id: m.id, top: "", bottom: "" };
-  const cur = () => ({ url: m.url, band: m.band, top: draft.top, bottom: draft.bottom });
+  const cur = () => ({ edit: true, url: m.url, band: m.band, top: draft.top, bottom: draft.bottom });
   show("wr" + S.game + "." + S.round + m.url, `${head(label)}<div class="photo"><canvas role="img" aria-label="Tu foto con el texto que escribes"></canvas></div>
     <form class="stack">${m.band
-      ? '<div><label for="top">Tu texto, encima de la imagen</label><textarea id="top" rows="2" maxlength="120"></textarea></div>'
-      : '<div><label for="top">Texto de arriba</label><input id="top" type="text" maxlength="120" autocomplete="off"></div><div><label for="bottom">Texto de abajo</label><input id="bottom" type="text" maxlength="120" autocomplete="off"></div>'}
+      ? '<div><label for="top">Tu texto, en la franja blanca<span class="cnt" id="c-top"></span></label><textarea id="top" rows="2" maxlength="120"></textarea></div>'
+      : '<div><label for="top">Texto 1, arriba<span class="cnt" id="c-top"></span></label><input id="top" type="text" maxlength="120" autocomplete="off"></div><div><label for="bottom">Texto 2, abajo<span class="cnt" id="c-bottom"></span></label><input id="bottom" type="text" maxlength="120" autocomplete="off"></div>'}
     <button class="btn">Enviar mi meme</button></form><button class="plain" id="rr" ${m.rerolls ? "" : "disabled"}>${m.rerolls ? `Cambiar de foto (${m.rerolls === 1 ? "queda 1" : "quedan 2"})` : "Ya no te quedan cambios de foto"}</button>`,
     () => {
       const cv = $("canvas"); paint(cv, cur());
-      for (const k of ["top", "bottom"]) { const i = $("#" + k); if (i) { i.value = draft[k]; i.oninput = () => { draft[k] = i.value; paint(cv, cur()); }; } }
+      for (const k of ["top", "bottom"]) { const i = $("#" + k); if (i) { const n = () => { $("#c-" + k).textContent = `${i.value.length}/120`; }; i.value = draft[k]; n(); i.oninput = () => { draft[k] = i.value; n(); paint(cv, cur()); }; } }
       if (m.band) draft.bottom = "";
       $("form").onsubmit = (e) => { e.preventDefault(); if (!(draft.top + draft.bottom).trim()) return toast("Escribe algo antes de enviarlo."); send(); };
       $("#rr").onclick = () => act("meme_reroll", {});
